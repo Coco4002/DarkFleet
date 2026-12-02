@@ -38,7 +38,8 @@ public class LiveSnapshotStreamer {
 
     private static final Logger log = LoggerFactory.getLogger(LiveSnapshotStreamer.class);
     static final Duration CONNECTION_LIFETIME = Duration.ofMinutes(30);
-    static final int MAX_CONNECTIONS = 200;
+    /** One open map downloads about 5 GB a day, and the server pays for outgoing traffic. */
+    static final int MAX_CONNECTIONS = 30;
     static final int MAX_MISSED_TICKS = 3;
 
     private final LiveSnapshotStore store;
