@@ -13,7 +13,7 @@ x-logging: &logging
 x-service: &service
   restart: unless-stopped
   logging: *logging
-  mem_limit: 512m
+  mem_limit: 768m
 
 # Accounts for the web login (Vessel Intelligence only)
 x-login-env: &login-env
@@ -50,6 +50,9 @@ services:
       # Topics are declared by the services with explicit settings; no accidental topics from typos.
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_LOG_RETENTION_HOURS: 48
+      # Kafka deletes and compacts only closed files. At the default 1 GB a file stays open for days here,
+      # so retention would run late and fill the disk.
+      KAFKA_LOG_SEGMENT_BYTES: 67108864
       KAFKA_COMPRESSION_TYPE: zstd
       KAFKA_HEAP_OPTS: "-Xms768m -Xmx768m"
     ports:
