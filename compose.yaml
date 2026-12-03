@@ -281,6 +281,28 @@ services:
     ports:
       - "127.0.0.1:8089:8088"
 
+  # Remote MCP server for the investigating agent: tools that read from and propose to Vessel Intelligence.
+  # No Kafka, no database; reached from outside only through Caddy at /mcp, with a bearer token.
+  mcp-server:
+    <<: *service
+    # light: an HTTP proxy with no state of its own
+    mem_limit: 384m
+    build:
+      context: .
+      args:
+        MODULE: mcp-server
+    image: ${DARKFLEET_IMAGE_PREFIX:-darkfleet-}mcp-server:${DARKFLEET_TAG:-dev}
+    depends_on:
+      vessel-intelligence:
+        condition: service_started
+    environment:
+      # only the two secrets it needs
+      DARKFLEET_MCP_TOKEN: ${DARKFLEET_MCP_TOKEN:?set DARKFLEET_MCP_TOKEN in .env}
+      DARKFLEET_INTERNAL_API_KEY: ${DARKFLEET_INTERNAL_API_KEY:?set DARKFLEET_INTERNAL_API_KEY in .env}
+      DARKFLEET_INTELLIGENCE_URL: http://vessel-intelligence:8086
+    ports:
+      - "127.0.0.1:8090:8090"
+
 volumes:
   kafka-data:
   postgres-data:
