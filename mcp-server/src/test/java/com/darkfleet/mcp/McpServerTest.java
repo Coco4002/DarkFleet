@@ -81,7 +81,8 @@ class McpServerTest {
                 .annotations().readOnlyHint());
         Set<String> tools = listed.stream().map(McpSchema.Tool::name).collect(Collectors.toSet());
         assertEquals(Set.of("get_vessel_profile", "get_track", "list_events", "search_encounters", "get_coverage",
-                "propose_case", "propose_watchlist_change", "propose_rule_change", "record_assessment"), tools);
+                "propose_case", "propose_watchlist_change", "propose_rule_change", "record_assessment",
+                "publish_daily_brief"), tools);
 
         HttpResponse<String> none = post(null);
         assertEquals(401, none.statusCode());
@@ -213,10 +214,32 @@ class McpServerTest {
         JsonNode sent = INTELLIGENCE.last("POST", "/api/v1/assessments").body();
         assertEquals("RECEIVER_GAP", sent.path("category").asString());
 
-        ok(call("list_events", Map.of("type", "UNEXPLAINED_GAP", "status", "OPEN", "bbox", "22.5,59.4,28.5,60.8")));
+        ok(call("list_events", Map.of("type", "UNEXPLAINED_GAP", "status", "OPEN",
+                "bbox", "22.5,59.4,28.5,60.8", "unhandled", true)));
         String query = INTELLIGENCE.last("GET", "/api/v1/detections").query();
         assertTrue(query.contains("type=UNEXPLAINED_GAP") && query.contains("status=OPEN")
-                && query.contains("bbox=22.5%2C59.4%2C28.5%2C60.8"), query);
+                && query.contains("bbox=22.5%2C59.4%2C28.5%2C60.8")
+                && query.contains("unhandled=true"), query);
+    }
+
+    @Test
+    void publishesDailyBriefIdempotentlyAndValidatesDate() {
+        JsonNode brief = ok(call("publish_daily_brief", Map.of(
+                "briefDate", "2026-12-11",
+                "summary", "Reviewed 10 detections; 1 queued for analyst review.",
+                "highlights", List.of(Map.of("detectionId", "d-1", "mmsi", StubIntelligence.MMSI)),
+                "stats", Map.of("fetched", 10, "investigated", 10, "proposals", 1),
+                "requestId", "2026-12-11/daily-brief")));
+        assertEquals("2026-12-11", brief.path("briefDate").asString());
+        JsonNode sent = INTELLIGENCE.last("POST", "/api/v1/briefs").body();
+        assertEquals("2026-12-11/daily-brief", sent.path("requestId").asString());
+        assertEquals(1, sent.path("highlights").size());
+        assertEquals(10, sent.path("stats").path("investigated").asInt());
+
+        CallToolResult badDate = call("publish_daily_brief", Map.of(
+                "briefDate", "not-a-date", "summary", "x", "requestId", "bad/brief"));
+        assertTrue(badDate.isError());
+        assertTrue(text(badDate).contains("briefDate"));
     }
 
     private McpSyncClient client(String token) {

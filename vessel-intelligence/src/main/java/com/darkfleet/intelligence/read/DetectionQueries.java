@@ -34,6 +34,19 @@ public class DetectionQueries {
      */
     public PageResult<DetectionView> list(DetectionType type, DetectionStatus status, String mmsi, Instant from,
                                           Instant to, BoundingBox bbox, int page, int size) {
+        return list(type, status, mmsi, from, to, bbox, null, page, size);
+    }
+
+    /**
+     * Detections that started in [from, to), newest first.
+     *
+     * @param mmsi      either vessel of the detection
+     * @param bbox      area the detection lies in; detections without a position never match it
+     * @param unhandled when {@code true}, only detections with no assessment, no case, and no pending or
+     *                  approved CASE proposal referencing them
+     */
+    public PageResult<DetectionView> list(DetectionType type, DetectionStatus status, String mmsi, Instant from,
+                                          Instant to, BoundingBox bbox, Boolean unhandled, int page, int size) {
         PageResult.check(page, size);
         List<String> where = new ArrayList<>();
         MapSqlParameterSource params = new MapSqlParameterSource();
@@ -62,6 +75,16 @@ public class DetectionQueries {
             where.add("d.position && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326)");
             params.addValue("minLon", bbox.minLon()).addValue("minLat", bbox.minLat())
                     .addValue("maxLon", bbox.maxLon()).addValue("maxLat", bbox.maxLat());
+        }
+        if (Boolean.TRUE.equals(unhandled)) {
+            where.add("NOT EXISTS (SELECT 1 FROM assessment a WHERE a.detection_id = d.detection_id)");
+            where.add("NOT EXISTS (SELECT 1 FROM vessel_case_detection cd WHERE cd.detection_id = d.detection_id)");
+            where.add("""
+                    NOT EXISTS (
+                        SELECT 1 FROM proposal p
+                        WHERE p.type = 'CASE' AND p.status IN ('PENDING', 'APPROVED')
+                          AND jsonb_exists(p.payload->'detectionIds', d.detection_id)
+                    )""");
         }
         String sql = "SELECT " + Mappers.DETECTION_COLUMNS + " FROM detection d"
                 + (where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where))

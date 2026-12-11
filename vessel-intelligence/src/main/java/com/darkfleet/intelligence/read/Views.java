@@ -3,6 +3,7 @@ package com.darkfleet.intelligence.read;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 /** What the read API returns. Detections are observations for an analyst, never findings. */
@@ -83,5 +84,10 @@ public final class Views {
     public record CoverageView(
             String h3Cell, Instant hourStart, JsonNode positionsBySource, int vessels, int stoppedVessels,
             JsonNode windowPositionsBySource, int windowMaxStoppedVessels) {
+    }
+
+    public record DailyBriefView(
+            String id, LocalDate briefDate, String summary, JsonNode highlights, JsonNode stats,
+            String publishedBy, String requestId, Instant createdAt) {
     }
 }

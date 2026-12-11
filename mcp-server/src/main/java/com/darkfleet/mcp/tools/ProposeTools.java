@@ -8,6 +8,8 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -137,6 +139,34 @@ class ProposeTools {
             body.put("rationale", rationale);
             body.put("requestId", Results.required("requestId", requestId));
             return intelligence.post("/api/v1/assessments", body);
+        });
+    }
+
+    @McpTool(name = "publish_daily_brief", description = """
+            Publish the daily Baltic Sea AIS operational brief for analysts. Idempotent on requestId: sending the \
+            same requestId again returns the existing brief without creating a duplicate.""",
+            annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true))
+    CallToolResult publishDailyBrief(
+            @McpToolParam(description = "Brief date in ISO format YYYY-MM-DD, e.g. 2026-12-11") String briefDate,
+            @McpToolParam(description = "Neutral plain-text summary of the day's reviewed detections and outcomes") String summary,
+            @McpToolParam(required = false, description = "Notable items queued for analyst review, as a JSON array") List<Map<String, Object>> highlights,
+            @McpToolParam(required = false, description = "Counts and breakdowns for the run, as a JSON object") Map<String, Object> stats,
+            @McpToolParam(description = REQUEST_ID) String requestId) {
+        return Results.run("publish_daily_brief", () -> {
+            String rawDate = Results.required("briefDate", briefDate);
+            LocalDate parsedDate;
+            try {
+                parsedDate = LocalDate.parse(rawDate);
+            } catch (DateTimeParseException e) {
+                throw new ToolException("briefDate must be YYYY-MM-DD, got: " + rawDate);
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("briefDate", parsedDate.toString());
+            body.put("summary", Results.required("summary", summary));
+            body.put("highlights", highlights == null ? List.of() : highlights);
+            body.put("stats", stats == null ? Map.of() : stats);
+            body.put("requestId", Results.required("requestId", requestId));
+            return intelligence.post("/api/v1/briefs", body);
         });
     }
 

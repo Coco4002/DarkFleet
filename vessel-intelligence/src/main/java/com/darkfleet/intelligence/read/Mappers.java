@@ -2,6 +2,7 @@ package com.darkfleet.intelligence.read;
 
 import com.darkfleet.intelligence.read.Views.AssessmentView;
 import com.darkfleet.intelligence.read.Views.CaseSummary;
+import com.darkfleet.intelligence.read.Views.DailyBriefView;
 import com.darkfleet.intelligence.read.Views.DetectionView;
 import com.darkfleet.intelligence.read.Views.TrackPointView;
 import com.darkfleet.intelligence.read.Views.WatchlistView;
@@ -47,4 +48,9 @@ public final class Mappers {
     public static final RowMapper<AssessmentView> ASSESSMENT = (rs, i) -> new AssessmentView(
             rs.getString("id"), rs.getString("detection_id"), rs.getString("category"), rs.getString("rationale"),
             rs.getString("assessed_by"), Rows.instant(rs, "created_at"));
+
+    public static final RowMapper<DailyBriefView> DAILY_BRIEF = (rs, i) -> new DailyBriefView(
+            rs.getString("id"), rs.getObject("brief_date", java.time.LocalDate.class), rs.getString("summary"),
+            Rows.json(rs, "highlights"), Rows.json(rs, "stats"), rs.getString("published_by"),
+            rs.getString("request_id"), Rows.instant(rs, "created_at"));
 }

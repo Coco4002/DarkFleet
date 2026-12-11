@@ -1,5 +1,6 @@
 package com.darkfleet.intelligence;
 
+import com.darkfleet.common.kafka.JsonSerde;
 import com.darkfleet.intelligence.ingest.TrackPartitions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -106,6 +107,8 @@ class ReadApiTest extends IntegrationTest {
         mvc.perform(get(GATEWAY_KEY, "/api/v1/proposals")).andExpect(status().isForbidden());
         mvc.perform(get(GATEWAY_KEY, "/api/v1/watchlist")).andExpect(status().isForbidden());
         mvc.perform(get(GATEWAY_KEY, "/api/v1/events")).andExpect(status().isForbidden());
+        mvc.perform(get(GATEWAY_KEY, "/api/v1/briefs")).andExpect(status().isForbidden());
+        mvc.perform(post(GATEWAY_KEY, "/api/v1/briefs", java.util.Map.of())).andExpect(status().isForbidden());
         mvc.perform(post(GATEWAY_KEY, "/api/v1/assessments", java.util.Map.of())).andExpect(status().isForbidden());
     }
 
@@ -174,6 +177,71 @@ class ReadApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.detection.latitude").value(59.5))
                 .andExpect(jsonPath("$.assessments").isArray());
         mvc.perform(get(ANALYST_KEY, "/api/v1/detections/{id}", "nope")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void unhandledDetectionsExcludeAssessedCasedAndPendingOrApprovedCaseProposals() throws Exception {
+        Seed seed = new Seed(jdbc, partitions);
+        String unhandledMmsi = "273000099";
+        seed.vessel(unhandledMmsi, "9700099", "UNHANDLED TEST");
+        String dOpen = "unhandled:open";
+        String dAssessed = "unhandled:assessed";
+        String dPendingCase = "unhandled:pending-case";
+        String dApprovedCase = "unhandled:approved-case";
+        String dRejectedCase = "unhandled:rejected-case";
+        seed.detection(dOpen, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:00:00Z", null, 59.5, 24.0, CELL);
+        seed.detection(dAssessed, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:01:00Z", null, 59.5, 24.0, CELL);
+        seed.detection(dPendingCase, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:02:00Z", null, 59.5, 24.0, CELL);
+        seed.detection(dApprovedCase, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:03:00Z", null, 59.5, 24.0, CELL);
+        seed.detection(dRejectedCase, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:04:00Z", null, 59.5, 24.0, CELL);
+
+        // 1. Assessment handles dAssessed
+        mvc.perform(post(SERVICE_KEY, "/api/v1/assessments", java.util.Map.of(
+                "detectionId", dAssessed,
+                "category", "RECEIVER_GAP",
+                "rationale", "Thin coverage on one feed",
+                "requestId", "unhandled-test-assess"))).andExpect(status().isCreated());
+
+        // 2. Pending CASE proposal handles dPendingCase
+        mvc.perform(post(SERVICE_KEY, "/api/v1/proposals", java.util.Map.of(
+                "type", "CASE",
+                "payload", java.util.Map.of("title", "Pending review", "mmsi", unhandledMmsi, "detectionIds", java.util.List.of(dPendingCase)),
+                "rationale", "Needs analyst review",
+                "evidence", java.util.Map.of(),
+                "requestId", "unhandled-test-pending"))).andExpect(status().isCreated());
+
+        // 3. Approved CASE proposal (which also creates a case) handles dApprovedCase
+        String approvedId = JsonSerde.mapper().readTree(mvc.perform(post(SERVICE_KEY, "/api/v1/proposals", java.util.Map.of(
+                "type", "CASE",
+                "payload", java.util.Map.of("title", "Approved review", "mmsi", unhandledMmsi, "detectionIds", java.util.List.of(dApprovedCase)),
+                "rationale", "Needs analyst review",
+                "evidence", java.util.Map.of(),
+                "requestId", "unhandled-test-approved"))).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("id").asString();
+        mvc.perform(post(ANALYST_KEY, "/api/v1/proposals/" + approvedId + "/approve",
+                java.util.Map.of("note", "Opening case"))).andExpect(status().isOk());
+
+        // 4. Rejected CASE proposal leaves dRejectedCase unhandled
+        String rejectedId = JsonSerde.mapper().readTree(mvc.perform(post(SERVICE_KEY, "/api/v1/proposals", java.util.Map.of(
+                "type", "CASE",
+                "payload", java.util.Map.of("title", "Rejected review", "mmsi", unhandledMmsi, "detectionIds", java.util.List.of(dRejectedCase)),
+                "rationale", "Needs analyst review",
+                "evidence", java.util.Map.of(),
+                "requestId", "unhandled-test-rejected"))).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("id").asString();
+        mvc.perform(post(ANALYST_KEY, "/api/v1/proposals/" + rejectedId + "/reject",
+                java.util.Map.of("note", "Not enough evidence"))).andExpect(status().isOk());
+
+        mvc.perform(get(SERVICE_KEY, "/api/v1/detections?mmsi=" + unhandledMmsi
+                        + "&from=2026-11-12T12:00:00Z&to=2026-11-12T13:00:00Z&unhandled=true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].detectionId", containsInAnyOrder(dOpen, dRejectedCase)));
+
+        // Without unhandled=true, all five are returned
+        mvc.perform(get(SERVICE_KEY, "/api/v1/detections?mmsi=" + unhandledMmsi
+                        + "&from=2026-11-12T12:00:00Z&to=2026-11-12T13:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(5)));
     }
 
     @Test

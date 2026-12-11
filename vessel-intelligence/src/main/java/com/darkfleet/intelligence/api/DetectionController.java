@@ -31,16 +31,19 @@ class DetectionController {
     }
 
     @GetMapping("/detections")
-    @Operation(summary = "Detections that started in [from, to), newest first; bbox is minLon,minLat,maxLon,maxLat")
+    @Operation(summary = "Detections that started in [from, to), newest first; bbox is minLon,minLat,maxLon,maxLat. "
+            + "When unhandled=true, excludes detections that already have an assessment, belong to a case, or appear "
+            + "in a pending or approved case proposal.")
     PageResult<DetectionView> list(@RequestParam(required = false) DetectionType type,
                                    @RequestParam(required = false) DetectionStatus status,
                                    @RequestParam(required = false) String mmsi,
                                    @RequestParam(required = false) Instant from,
                                    @RequestParam(required = false) Instant to,
                                    @RequestParam(required = false) String bbox,
+                                   @RequestParam(required = false) Boolean unhandled,
                                    @RequestParam(defaultValue = "0") int page,
                                    @RequestParam(defaultValue = "" + PageResult.DEFAULT_SIZE) int size) {
-        return detections.list(type, status, mmsi, from, to, BoundingBox.parse(bbox), page, size);
+        return detections.list(type, status, mmsi, from, to, BoundingBox.parse(bbox), unhandled, page, size);
     }
 
     @GetMapping("/detections/{id}")

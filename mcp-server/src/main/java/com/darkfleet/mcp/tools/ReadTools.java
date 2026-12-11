@@ -101,10 +101,11 @@ class ReadTools {
             @McpToolParam(required = false, description = "Started at or after, UTC") String from,
             @McpToolParam(required = false, description = "Started before, UTC") String to,
             @McpToolParam(required = false, description = "Area as minLon,minLat,maxLon,maxLat, e.g. 22.5,59.4,28.5,60.8") String bbox,
+            @McpToolParam(required = false, description = "When true, return only detections with no assessment, case, or pending/approved case proposal") Boolean unhandled,
             @McpToolParam(required = false, description = "Page number from 0") Integer page,
             @McpToolParam(required = false, description = "Page size, 1 to 200; default 50") Integer size) {
         return Results.run("list_events", () -> intelligence.get("/api/v1/detections",
-                detectionQuery(type, status, mmsi, from, to, bbox, page, size)));
+                detectionQuery(type, status, mmsi, from, to, bbox, unhandled, page, size)));
     }
 
     @McpTool(name = "search_encounters", description = """
@@ -121,7 +122,7 @@ class ReadTools {
             @McpToolParam(required = false, description = "Page number from 0") Integer page,
             @McpToolParam(required = false, description = "Page size, 1 to 200; default 50") Integer size) {
         return Results.run("search_encounters", () -> intelligence.get("/api/v1/encounters",
-                detectionQuery(null, status, mmsi, from, to, bbox, page, size)));
+                detectionQuery(null, status, mmsi, from, to, bbox, null, page, size)));
     }
 
     @McpTool(name = "get_coverage", description = """
@@ -169,7 +170,7 @@ class ReadTools {
     }
 
     private static Map<String, Object> detectionQuery(String type, String status, String mmsi, String from, String to,
-                                                      String bbox, Integer page, Integer size) {
+                                                      String bbox, Boolean unhandled, Integer page, Integer size) {
         Map<String, Object> query = IntelligenceClient.query();
         query.put("type", type);
         query.put("status", status);
@@ -177,6 +178,7 @@ class ReadTools {
         query.put("from", Results.instant("from", from));
         query.put("to", Results.instant("to", to));
         query.put("bbox", bbox);
+        query.put("unhandled", unhandled);
         query.put("page", page);
         query.put("size", size);
         return query;

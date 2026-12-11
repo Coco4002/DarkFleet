@@ -71,6 +71,39 @@ export interface CaseSummary {
   closedAt: string | null;
 }
 
+export interface BriefHighlight {
+  detectionId?: string;
+  mmsi?: string;
+  type?: string;
+  outcome?: string;
+  category?: string;
+  title?: string;
+  rationale?: string;
+}
+
+export interface BriefStats {
+  fetched?: number;
+  investigated?: number;
+  overflow?: number;
+  proposals?: number;
+  assessments?: number;
+  fallbacks?: number;
+  byType?: Record<string, number>;
+  byOutcome?: Record<string, number>;
+  byCategory?: Record<string, number>;
+}
+
+export interface DailyBrief {
+  id: string;
+  briefDate: string;
+  summary: string;
+  highlights: BriefHighlight[];
+  stats: BriefStats;
+  publishedBy: string;
+  requestId: string;
+  createdAt: string;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -130,6 +163,8 @@ export const rejectProposal = (id: string, note: string) =>
   call<Proposal>('POST', `/api/v1/proposals/${encodeURIComponent(id)}/reject`, { note });
 export const listCases = (status: string, page: number) =>
   call<Page<CaseSummary>>('GET', `/api/v1/cases?status=${encodeURIComponent(status)}&size=50&page=${page}`);
+export const listBriefs = (page: number) =>
+  call<Page<DailyBrief>>('GET', `/api/v1/briefs?size=20&page=${page}`);
 
 export const DETECTION_TYPES = [
   ['UNEXPLAINED_GAP', 'Unexplained AIS gap'],

@@ -48,3 +48,14 @@ darkfleet:
     retry-backoff: 2s
     # Gemini free tier pacing: keep calls spaced so a 30-detection run stays comfortably under RPM limits.
     min-model-call-interval: 4s
+    # Rules-only baseline thresholds (used for overflow beyond daily-budget and for evaluation comparison).
+    baseline:
+      thin-coverage-positions: 100
+      port-stopped-vessels: 3
+      consistent-speed-tolerance-ratio: 0.35
+      erratic-speed-max-knots: 35.0
+      escalate-gap-minutes: 180
+      escalate-loitering-minutes: 240
+      significant-draught-change-meters: 0.4
+      high-risk-confidence: 0.75
+      standard-confidence: 0.60
