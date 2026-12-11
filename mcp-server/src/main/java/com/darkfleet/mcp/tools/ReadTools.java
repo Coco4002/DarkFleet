@@ -219,8 +219,10 @@ class ReadTools {
             keep.add(all.size() - 1);
             Instant first = Instant.parse(all.getFirst().path("time").asString());
             Instant last = Instant.parse(all.getLast().path("time").asString());
-            if (Duration.between(from, first).compareTo(SILENCE) > 0) {
-                silences.addFirst(silence(from, first, "START"));
+            // a point stamped slightly ahead of now (clock skew) can't stretch a silence past what was observed
+            Instant firstHeard = first.isAfter(observedUntil) ? observedUntil : first;
+            if (Duration.between(from, firstHeard).compareTo(SILENCE) > 0) {
+                silences.addFirst(silence(from, firstHeard, "START"));
             }
             if (Duration.between(last, observedUntil).compareTo(SILENCE) > 0) {
                 silences.add(silence(last, observedUntil, "END"));

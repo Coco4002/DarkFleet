@@ -2,6 +2,8 @@ package com.darkfleet.mcp;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.Objects;
 
@@ -26,9 +28,22 @@ public record McpProperties(String token, String intelligenceUrl, String intelli
             throw new IllegalArgumentException(
                     "darkfleet.mcp.intelligence-api-key (DARKFLEET_INTERNAL_API_KEY) is required");
         }
-        Objects.requireNonNull(intelligenceUrl, "darkfleet.mcp.intelligence-url is required");
+        // an unset ${DARKFLEET_INTELLIGENCE_URL} arrives as that literal text, so check it is a real address
+        URI url = parse(intelligenceUrl);
+        if (url == null || url.getHost() == null || !("http".equals(url.getScheme()) || "https".equals(url.getScheme()))) {
+            throw new IllegalArgumentException("darkfleet.mcp.intelligence-url (DARKFLEET_INTELLIGENCE_URL) must be "
+                    + "an http(s) address such as http://vessel-intelligence:8086");
+        }
         Objects.requireNonNull(intelligenceTimeout, "darkfleet.mcp.intelligence-timeout is required");
         token = token.strip();
+    }
+
+    private static URI parse(String url) {
+        try {
+            return url == null ? null : new URI(url.strip());
+        } catch (URISyntaxException e) {
+            return null;
+        }
     }
 
     /** Never print the secrets. */
