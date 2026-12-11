@@ -22,6 +22,14 @@
 		}
 	}
 
+	# Remote MCP server for the agent (Streamable HTTP); it checks its own bearer token. Flushes immediately
+	# because answers can come as a server-sent event stream.
+	handle /mcp {
+		reverse_proxy mcp-server:8090 {
+			flush_interval -1
+		}
+	}
+
 	# Analyst API (vessel-intelligence): only the paths the web client uses, and only with a login session.
 	# An X-Api-Key header from outside is removed, so service keys can't be used through the public site.
 	@analyst path /api/v1/auth/* /api/v1/detections /api/v1/detections/* /api/v1/encounters /api/v1/proposals /api/v1/proposals/* /api/v1/cases /api/v1/cases/* /api/v1/events /api/v1/rules /api/v1/rules/* /api/v1/watchlist /api/v1/audit /api/v1/vessels /api/v1/vessels/*
