@@ -27,6 +27,7 @@ class ReadToolsTest {
         assertEquals(List.of("10:00-11:00 START", "11:10-12:00 END"), silences("10:00", "13:00", "11:00", "11:10"));
         // a first point stamped a little ahead of now doesn't stretch the start past what was observed
         assertEquals(List.of(), silences("11:31", "13:00", "12:02"));
+        assertEquals(List.of(), silences("11:30", "13:00", "11:31", "12:02"));
         assertEquals(List.of("10:00-12:00 WHOLE_WINDOW"), silences("10:00", "14:00"));
     }
 

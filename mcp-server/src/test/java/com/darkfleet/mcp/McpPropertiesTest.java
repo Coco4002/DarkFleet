@@ -4,7 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class McpPropertiesTest {
@@ -17,7 +17,7 @@ class McpPropertiesTest {
         for (String url : new String[] {"${DARKFLEET_INTELLIGENCE_URL}", "", "vessel-intelligence:8086", null}) {
             assertThrows(IllegalArgumentException.class, () -> properties(url), String.valueOf(url));
         }
-        assertDoesNotThrow(() -> properties("http://vessel-intelligence:8086"));
+        assertEquals("http://vessel-intelligence:8086", properties(" http://vessel-intelligence:8086 ").intelligenceUrl());
     }
 
     private static McpProperties properties(String url) {

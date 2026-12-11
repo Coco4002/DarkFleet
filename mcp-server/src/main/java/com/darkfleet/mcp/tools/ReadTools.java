@@ -193,15 +193,19 @@ class ReadTools {
         points.forEach(all::add);
         List<Map<String, Object>> silences = new ArrayList<>();
         Set<Integer> keep = new HashSet<>();
+        Instant observedUntil = to.isAfter(now) ? now : to;
+        // a point stamped slightly ahead of now (clock skew) can't stretch a silence past what was observed
+        List<Instant> heard = all.stream().map(p -> Instant.parse(p.path("time").asString()))
+                .map(t -> t.isAfter(observedUntil) ? observedUntil : t).toList();
         Instant bucketStart = null;
         for (int i = 0; i < all.size(); i++) {
-            Instant t = Instant.parse(all.get(i).path("time").asString());
+            Instant t = heard.get(i);
             if (bucketStart == null || !t.isBefore(bucketStart.plus(interval))) {
                 keep.add(i);
                 bucketStart = t;
             }
             if (i > 0) {
-                Instant previous = Instant.parse(all.get(i - 1).path("time").asString());
+                Instant previous = heard.get(i - 1);
                 Duration gap = Duration.between(previous, t);
                 if (gap.compareTo(SILENCE) > 0) {
                     silences.add(silence(previous, t, null));
@@ -210,19 +214,16 @@ class ReadTools {
                 }
             }
         }
-        Instant observedUntil = to.isAfter(now) ? now : to;
         if (all.isEmpty()) {
             if (Duration.between(from, observedUntil).compareTo(SILENCE) > 0) {
                 silences.add(silence(from, observedUntil, "WHOLE_WINDOW"));
             }
         } else {
             keep.add(all.size() - 1);
-            Instant first = Instant.parse(all.getFirst().path("time").asString());
-            Instant last = Instant.parse(all.getLast().path("time").asString());
-            // a point stamped slightly ahead of now (clock skew) can't stretch a silence past what was observed
-            Instant firstHeard = first.isAfter(observedUntil) ? observedUntil : first;
-            if (Duration.between(from, firstHeard).compareTo(SILENCE) > 0) {
-                silences.addFirst(silence(from, firstHeard, "START"));
+            Instant first = heard.getFirst();
+            Instant last = heard.getLast();
+            if (Duration.between(from, first).compareTo(SILENCE) > 0) {
+                silences.addFirst(silence(from, first, "START"));
             }
             if (Duration.between(last, observedUntil).compareTo(SILENCE) > 0) {
                 silences.add(silence(last, observedUntil, "END"));

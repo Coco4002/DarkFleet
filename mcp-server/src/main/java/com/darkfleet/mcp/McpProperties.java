@@ -34,6 +34,7 @@ public record McpProperties(String token, String intelligenceUrl, String intelli
             throw new IllegalArgumentException("darkfleet.mcp.intelligence-url (DARKFLEET_INTELLIGENCE_URL) must be "
                     + "an http(s) address such as http://vessel-intelligence:8086");
         }
+        intelligenceUrl = url.toString();
         Objects.requireNonNull(intelligenceTimeout, "darkfleet.mcp.intelligence-timeout is required");
         token = token.strip();
     }
