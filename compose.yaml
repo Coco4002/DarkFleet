@@ -303,6 +303,27 @@ services:
     ports:
       - "127.0.0.1:8090:8090"
 
+  # Daily investigating agent: calls Gemini and the MCP server only. No Kafka, no database, no direct VI access.
+  agent:
+    <<: *service
+    mem_limit: 512m
+    build:
+      context: .
+      args:
+        MODULE: agent
+    image: ${DARKFLEET_IMAGE_PREFIX:-darkfleet-}agent:${DARKFLEET_TAG:-dev}
+    depends_on:
+      mcp-server:
+        condition: service_started
+    environment:
+      # only its own secrets: admin key for on-demand trigger, MCP token, and Gemini key
+      DARKFLEET_ADMIN_API_KEY: ${DARKFLEET_ADMIN_API_KEY:-}
+      DARKFLEET_MCP_TOKEN: ${DARKFLEET_MCP_TOKEN:?set DARKFLEET_MCP_TOKEN in .env}
+      DARKFLEET_MCP_URL: http://mcp-server:8090
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?set GEMINI_API_KEY in .env}
+    ports:
+      - "127.0.0.1:8091:8091"
+
 volumes:
   kafka-data:
   postgres-data:

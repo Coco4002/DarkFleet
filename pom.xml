@@ -22,6 +22,7 @@
         <module>vessel-intelligence</module>
         <module>map-gateway</module>
         <module>mcp-server</module>
+        <module>agent</module>
     </modules>
 
     <properties>

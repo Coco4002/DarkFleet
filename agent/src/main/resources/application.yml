@@ -1,0 +1,50 @@
+server:
+  port: ${SERVER_PORT:8091}
+
+spring:
+  config:
+    import: optional:classpath:darkfleet-security.yml
+  application:
+    name: agent
+  ai:
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY}
+        chat:
+          options:
+            model: ${DARKFLEET_GEMINI_MODEL:gemini-2.5-flash}
+            temperature: 0.2
+    mcp:
+      client:
+        # The agent manages its own authenticated Streamable HTTP MCP client (Bearer token).
+        enabled: false
+  mvc:
+    problemdetails:
+      enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: when-authorized
+
+darkfleet:
+  agent:
+    mcp-url: ${DARKFLEET_MCP_URL:http://localhost:8090}
+    mcp-endpoint: /mcp
+    mcp-token: ${DARKFLEET_MCP_TOKEN}
+    mcp-timeout: 20s
+    schedule-enabled: ${DARKFLEET_AGENT_SCHEDULE_ENABLED:true}
+    daily-cron: ${DARKFLEET_AGENT_DAILY_CRON:0 0 6 * * *}
+    lookback: 24h
+    daily-budget: ${DARKFLEET_AGENT_DAILY_BUDGET:30}
+    max-pages: 10
+    max-tool-calls-per-detection: 6
+    max-tool-calls-per-run: 200
+    max-retries: 2
+    retry-backoff: 2s
+    # Gemini free tier pacing: keep calls spaced so a 30-detection run stays comfortably under RPM limits.
+    min-model-call-interval: 4s
