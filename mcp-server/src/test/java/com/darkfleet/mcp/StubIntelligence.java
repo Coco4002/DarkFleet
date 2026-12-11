@@ -22,6 +22,8 @@ final class StubIntelligence implements AutoCloseable {
     }
 
     static final String MMSI = "273274080";
+    /** A vessel without any position in the window. */
+    static final String QUIET_MMSI = "273000001";
     /** The resolution-6 cell containing 59.5 N, 24.0 E, the position the coverage test asks about. */
     static final String CENTER_CELL = cellOf(59.5, 24.0);
 
@@ -61,6 +63,7 @@ final class StubIntelligence implements AutoCloseable {
             case "GET /api/v1/vessels/" + MMSI -> reply(exchange, 200, """
                     {"mmsi":"%s","data":{"name":"ATLANT","imo":"9412995","destination":"RUULU"},
                      "listings":[{"id":"x","topics":["sanction"]}]}""".formatted(MMSI));
+            case "GET /api/v1/vessels/" + QUIET_MMSI + "/track" -> reply(exchange, 200, "[]");
             case "GET /api/v1/vessels/999999999" -> reply(exchange, 503, "{}");
             case "GET /api/v1/vessels/" + MMSI + "/track" -> reply(exchange, 200, """
                     [{"time":"2026-12-01T00:00:00Z","latitude":59.9,"longitude":26.0,"sogKnots":11.0,"source":"DIGITRAFFIC"},

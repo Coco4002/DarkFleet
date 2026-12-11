@@ -58,7 +58,8 @@ class ReadTools {
     @McpTool(name = "get_track", description = """
             A vessel's positions in a time window of at most 48 hours (default: the last 24 hours), thinned to one \
             point per interval (default 10 minutes). 'silences' lists every stretch longer than 30 minutes without \
-            any position, computed from the full track before thinning; a silence is not proof of anything, coverage \
+            any position, computed from the full track before thinning, including at the start and end of the window \
+            (edge: START or END; the whole window when there are no positions); a silence is not proof of anything, coverage \
             may explain it (see get_coverage).""",
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true))
     CallToolResult getTrack(
@@ -71,7 +72,7 @@ class ReadTools {
             String vessel = Results.mmsi(mmsi);
             Instant end = Results.instant("to", to);
             Instant start = Results.instant("from", from);
-            end = end != null ? end : start != null ? start.plus(Duration.ofHours(24)) : clock.instant();
+            end = end != null ? end : clock.instant();
             start = start != null ? start : end.minus(Duration.ofHours(24));
             if (!start.isBefore(end) || Duration.between(start, end).compareTo(MAX_TRACK_WINDOW) > 0) {
                 throw new ToolException("from must be before to, at most 48 hours apart");
@@ -84,7 +85,7 @@ class ReadTools {
             query.put("from", start);
             query.put("to", end);
             JsonNode points = intelligence.get("/api/v1/vessels/" + vessel + "/track", query);
-            return thin(vessel, start, end, points, Duration.ofMinutes(interval));
+            return thin(vessel, start, end, clock.instant(), points, Duration.ofMinutes(interval));
         });
     }
 
@@ -183,9 +184,11 @@ class ReadTools {
 
     /**
      * Keeps the first point of each interval, and every point next to a silence, so silences stay
-     * visible however coarse the thinning.
+     * visible however coarse the thinning. Silences at the window's edges count too (up to now at most):
+     * a vessel gone quiet before the window ends is the case that matters most.
      */
-    static Map<String, Object> thin(String mmsi, Instant from, Instant to, JsonNode points, Duration interval) {
+    static Map<String, Object> thin(String mmsi, Instant from, Instant to, Instant now, JsonNode points,
+                                    Duration interval) {
         List<JsonNode> all = new ArrayList<>();
         points.forEach(all::add);
         List<Map<String, Object>> silences = new ArrayList<>();
@@ -201,14 +204,27 @@ class ReadTools {
                 Instant previous = Instant.parse(all.get(i - 1).path("time").asString());
                 Duration gap = Duration.between(previous, t);
                 if (gap.compareTo(SILENCE) > 0) {
-                    silences.add(silence(previous, t));
+                    silences.add(silence(previous, t, null));
                     keep.add(i - 1);
                     keep.add(i);
                 }
             }
         }
-        if (!all.isEmpty()) {
+        Instant observedUntil = to.isAfter(now) ? now : to;
+        if (all.isEmpty()) {
+            if (Duration.between(from, observedUntil).compareTo(SILENCE) > 0) {
+                silences.add(silence(from, observedUntil, "WHOLE_WINDOW"));
+            }
+        } else {
             keep.add(all.size() - 1);
+            Instant first = Instant.parse(all.getFirst().path("time").asString());
+            Instant last = Instant.parse(all.getLast().path("time").asString());
+            if (Duration.between(from, first).compareTo(SILENCE) > 0) {
+                silences.addFirst(silence(from, first, "START"));
+            }
+            if (Duration.between(last, observedUntil).compareTo(SILENCE) > 0) {
+                silences.add(silence(last, observedUntil, "END"));
+            }
         }
         List<JsonNode> thinned = new ArrayList<>();
         for (int i = 0; i < all.size(); i++) {
@@ -228,11 +244,15 @@ class ReadTools {
         return result;
     }
 
-    private static Map<String, Object> silence(Instant from, Instant to) {
+    /** @param edge START, END or WHOLE_WINDOW when the silence is cut off by the window; null between two positions */
+    private static Map<String, Object> silence(Instant from, Instant to, String edge) {
         Map<String, Object> silence = new LinkedHashMap<>();
         silence.put("from", from);
         silence.put("to", to);
         silence.put("minutes", Duration.between(from, to).toMinutes());
+        if (edge != null) {
+            silence.put("edge", edge);
+        }
         return silence;
     }
 }

@@ -21,6 +21,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -115,10 +116,27 @@ class McpServerTest {
         assertEquals(7, track.path("totalPoints").asInt());
         assertEquals(List.of("2026-12-01T00:00:00Z", "2026-12-01T00:11:00Z", "2026-12-01T00:12:00Z",
                 "2026-12-01T02:30:00Z", "2026-12-01T02:31:00Z"), times(track.path("points")));
-        assertEquals(1, track.path("silences").size());
-        assertEquals(138, track.path("silences").get(0).path("minutes").asInt());
+        JsonNode silences = track.path("silences");
+        assertEquals(2, silences.size());
+        assertEquals(138, silences.get(0).path("minutes").asInt());
+        assertFalse(silences.get(0).has("edge"));
+        // quiet from the last position to the end of the window: the case that matters most
+        assertEquals(209, silences.get(1).path("minutes").asInt());
+        assertEquals("END", silences.get(1).path("edge").asString());
         assertTrue(INTELLIGENCE.last("GET", "/api/v1/vessels/" + StubIntelligence.MMSI + "/track").query()
                 .contains("from=2026-12-01T00%3A00%3A00Z"));
+
+        JsonNode empty = ok(call("get_track", Map.of("mmsi", StubIntelligence.QUIET_MMSI,
+                "from", "2026-12-01T00:00:00Z", "to", "2026-12-01T06:00:00Z")));
+        assertEquals("WHOLE_WINDOW", empty.path("silences").get(0).path("edge").asString());
+        assertEquals(360, empty.path("silences").get(0).path("minutes").asInt());
+
+        // only a start: the window ends now, as Vessel Intelligence's own default does
+        Instant from = Instant.now().minus(Duration.ofHours(36));
+        ok(call("get_track", Map.of("mmsi", StubIntelligence.QUIET_MMSI, "from", from.toString())));
+        String sentTo = INTELLIGENCE.last("GET", "/api/v1/vessels/" + StubIntelligence.QUIET_MMSI + "/track").query()
+                .replaceAll(".*to=([^&]*).*", "$1").replace("%3A", ":");
+        assertTrue(Duration.between(Instant.parse(sentTo), Instant.now()).abs().toSeconds() < 30, sentTo);
 
         CallToolResult tooLong = call("get_track", Map.of("mmsi", StubIntelligence.MMSI,
                 "from", "2026-12-01T00:00:00Z", "to", "2026-12-04T00:00:00Z"));

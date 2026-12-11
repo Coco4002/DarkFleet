@@ -29,6 +29,6 @@ management:
 darkfleet:
   mcp:
     token: ${DARKFLEET_MCP_TOKEN}
-    intelligence-url: ${DARKFLEET_INTELLIGENCE_URL:http://localhost:8086}
+    intelligence-url: ${DARKFLEET_INTELLIGENCE_URL}
     intelligence-api-key: ${DARKFLEET_INTERNAL_API_KEY}
     intelligence-timeout: 15s
