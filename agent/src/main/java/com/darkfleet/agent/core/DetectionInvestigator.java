@@ -15,6 +15,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -142,7 +143,8 @@ public class DetectionInvestigator {
             } catch (RuntimeException e) {
                 lastFailure = e;
                 log.warn("Investigation attempt {}/{} for {} failed: {}",
-                        attempt, maxAttempts, candidate.detectionId(), e.toString());
+                        attempt, maxAttempts, candidate.detectionId(),
+                        NestedExceptionUtils.getMostSpecificCause(e).toString());
                 if (attempt < maxAttempts && !wait.isZero()) {
                     try {
                         sleeper.sleep(wait);
