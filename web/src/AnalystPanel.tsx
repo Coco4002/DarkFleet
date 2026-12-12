@@ -5,17 +5,20 @@ import {
   DETECTION_TYPES,
   detectionLabel,
   getDetection,
+  listBriefs,
   listCases,
   listDetections,
   listProposals,
   rejectProposal,
+  type DailyBrief,
   type Detection,
   type DetectionDetail,
   type Proposal,
   type Session,
 } from './analystApi';
+import { formatHighlight, headlineStats } from './briefs';
 
-type Tab = 'proposals' | 'detections' | 'cases';
+type Tab = 'proposals' | 'detections' | 'cases' | 'briefs';
 
 interface Props {
   session: Session;
@@ -66,6 +69,7 @@ export function AnalystPanel({ session, tick, pending, onClose, onShow, onSessio
           </button>
           <button className={tab === 'detections' ? 'on' : ''} onClick={() => setTab('detections')}>Detections</button>
           <button className={tab === 'cases' ? 'on' : ''} onClick={() => setTab('cases')}>Cases</button>
+          <button className={tab === 'briefs' ? 'on' : ''} onClick={() => setTab('briefs')}>Briefs</button>
         </nav>
         <button className="close" onClick={onClose} aria-label="Close">×</button>
       </header>
@@ -73,6 +77,7 @@ export function AnalystPanel({ session, tick, pending, onClose, onShow, onSessio
         {tab === 'proposals' && <Proposals session={session} tick={tick} onExpired={onSessionExpired} />}
         {tab === 'detections' && <Detections tick={tick} onShow={onShow} onExpired={onSessionExpired} />}
         {tab === 'cases' && <Cases tick={tick} onExpired={onSessionExpired} />}
+        {tab === 'briefs' && <Briefs tick={tick} onExpired={onSessionExpired} />}
       </div>
     </aside>
   );
@@ -242,5 +247,62 @@ function Cases({ tick, onExpired }: { tick: number; onExpired: () => void }) {
       ))}
       {data && <Pager page={page} hasMore={data.hasMore} onPage={setPage} />}
     </>
+  );
+}
+
+function Briefs({ tick, onExpired }: { tick: number; onExpired: () => void }) {
+  const [page, setPage] = useState(0);
+  const { data, error } = useLoad(() => listBriefs(page), [page, tick], onExpired);
+  return (
+    <>
+      {error && <p className="warn">{error}</p>}
+      {data && data.items.length === 0 && <p className="note">No daily briefs published yet.</p>}
+      {data?.items.map((brief) => <BriefCard key={brief.id} brief={brief} />)}
+      {data && <Pager page={page} hasMore={data.hasMore} onPage={setPage} />}
+    </>
+  );
+}
+
+function BriefCard({ brief }: { brief: DailyBrief }) {
+  const [open, setOpen] = useState(false);
+  const counters = headlineStats(brief.stats);
+  const highlights = Array.isArray(brief.highlights) ? brief.highlights : [];
+  return (
+    <article className="item">
+      <h3>
+        {brief.briefDate}
+        <span className="chip">{brief.publishedBy}</span>
+      </h3>
+      <p className="meta">Published {when(brief.createdAt)}</p>
+      <p>{brief.summary}</p>
+      {counters.length > 0 && (
+        <div className="brief-stats">
+          {counters.map((s) => (
+            <span key={s.label} className="chip">{s.label}: {s.value}</span>
+          ))}
+        </div>
+      )}
+      {highlights.length > 0 && (
+        <>
+          <button className="link" onClick={() => setOpen((v) => !v)}>
+            {open ? 'Hide' : 'Show'} highlights ({highlights.length})
+          </button>
+          {open && (
+            <ul className="brief-highlights">
+              {highlights.map((h, i) => {
+                const f = formatHighlight(h);
+                return (
+                  <li key={h.detectionId ?? i}>
+                    <strong>{f.title}</strong>
+                    {f.meta && <div className="meta">{f.meta}</div>}
+                    {f.rationale && <p>{f.rationale}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      )}
+    </article>
   );
 }

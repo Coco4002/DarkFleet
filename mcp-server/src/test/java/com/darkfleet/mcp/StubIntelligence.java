@@ -94,6 +94,11 @@ final class StubIntelligence implements AutoCloseable {
             }
             case "POST /api/v1/assessments" -> reply(exchange, 201,
                     "{\"id\":\"a1\",\"detectionId\":\"" + body.path("detectionId").asString() + "\",\"assessedBy\":\"internal\"}");
+            case "POST /api/v1/briefs" -> reply(exchange, 201,
+                    "{\"id\":\"b1\",\"briefDate\":\"" + body.path("briefDate").asString()
+                            + "\",\"summary\":\"" + body.path("summary").asString()
+                            + "\",\"requestId\":\"" + body.path("requestId").asString()
+                            + "\",\"publishedBy\":\"internal\"}");
             default -> reply(exchange, 404, "{\"status\":404,\"detail\":\"No such thing\"}");
         }
     }
