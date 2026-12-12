@@ -163,7 +163,7 @@ services:
 
   track-detection:
     <<: *service
-    # its state stores live outside the Java heap
+    # keeps the state of every vessel in memory
     mem_limit: 1g
     build:
       context: .
@@ -175,7 +175,7 @@ services:
         condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      # leaves 400 MB for the state stores, which the image's 75% heap does not
+      # about 600 MB of heap for that state, the rest for what Java needs beside it
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60
     ports:
       - "127.0.0.1:8084:8084"
