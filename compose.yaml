@@ -175,6 +175,8 @@ services:
         condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # leaves 400 MB for the state stores, which the image's 75% heap does not
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60
     ports:
       - "127.0.0.1:8084:8084"
 
