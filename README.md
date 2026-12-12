@@ -43,7 +43,7 @@ Some choices worth knowing:
 - **One writer.** Only Vessel Intelligence writes the database. The gateway and the detection service build their own state from Kafka, so they keep working while it restarts.
 - **Silence is judged against coverage.** A ship that goes quiet is reported only if its feed is alive, the other feed doesn't see it either, and the area normally has reception.
 - **Approved rule changes are never lost.** The change and the event announcing it are saved in the same transaction, then published to Kafka.
-- **The agent cannot change anything.** It has no database or direct API access. It proposes through the MCP server, and a person approves.
+- **The agent proposes, a person decides.** It has no database access and works only through the MCP server. Cases, watchlist and rule changes wait for approval; the agent itself records only its "no action needed" assessments and the daily brief.
 
 ## Run it
 
@@ -60,7 +60,7 @@ Ports other than 80 and 443 are reachable only from the machine itself.
 
 ## API documentation
 
-Every HTTP service publishes its OpenAPI description at `/v3/api-docs` and a browsable version at `/swagger-ui.html` on its port, for example http://localhost:8086/swagger-ui.html for Vessel Intelligence. On the server these are not public; open an SSH tunnel to the port.
+Every service with a REST API publishes its OpenAPI description at `/v3/api-docs` and a browsable version at `/swagger-ui.html` on its port, for example http://localhost:8086/swagger-ui.html for Vessel Intelligence. On the server these are not public; open an SSH tunnel to the port. Track & Detection has no API of its own, only a health check, and works entirely through Kafka.
 
 The MCP server is at `/mcp` and needs `Authorization: Bearer <DARKFLEET_MCP_TOKEN>`:
 
@@ -72,9 +72,9 @@ The MCP server is at `/mcp` and needs `Authorization: Bearer <DARKFLEET_MCP_TOKE
 
 ## The agent
 
-Every day at 06:00 UTC the agent takes the detections of the last 48 hours that nobody has handled yet. The 30 most important go to Gemini, which looks up the ship's profile, its track and the coverage around it before choosing one outcome: propose a case, propose a watchlist change, or record why nothing needs to be done. Fixed rules sort the rest. The day ends in a brief on the analyst screen.
+Every day at 10:15 Romanian time, just after the free Gemini quota resets, the agent takes the detections of the last 48 hours that nobody has handled yet. The 30 most important go to Gemini, which looks up the ship's profile, its track and the coverage around it before choosing one outcome: propose a case, propose a watchlist change, or record why nothing needs to be done. Fixed rules sort the rest. The day ends in a brief on the analyst screen.
 
-If Gemini or a write fails, the detection stays open for the next run. Text broadcast by ships, such as names and destinations, is treated as data and never as instructions.
+If Gemini or a write fails, the detection stays open and the next run tries again, as long as it started within the last 48 hours. Text broadcast by ships, such as names and destinations, is treated as data and never as instructions.
 
 To start a run by hand:
 
@@ -116,7 +116,12 @@ cd web && npm ci && npm test && npm run build
 
 GitHub Actions runs the same checks on every pull request and publishes the images from `main`.
 
-To work with recorded data, put a file from the Danish Maritime Authority in `data/dma` and start the replay services with `docker compose --profile replay up -d`. They use their own topics and tables, so nothing mixes with live data.
+To work with recorded data, put a file from the Danish Maritime Authority in `data/dma` and start the replay services with `docker compose --profile replay up -d`, then start the playback. They use their own topics and tables, so nothing mixes with live data.
+
+```bash
+curl -X POST -H "X-Api-Key: $DARKFLEET_ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"file":"aisdk-2026-11-11.zip"}' http://localhost:8083/api/v1/adapter/replay/runs
+```
 
 ## Server
 
@@ -127,7 +132,7 @@ cd /opt/darkfleet
 deploy/backup/backup.sh && git pull --ff-only && docker compose up -d --build
 ```
 
-`deploy/backup/backup.sh` runs every night and keeps the last 14 dumps. The command to restore one is at the top of the script.
+On the server a cron job runs `deploy/backup/backup.sh` every night; the script keeps the last 14 dumps. The cron line and the restore command are at the top of the script.
 
 ## Data sources
 

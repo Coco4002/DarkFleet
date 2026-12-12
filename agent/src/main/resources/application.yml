@@ -45,7 +45,8 @@ darkfleet:
     mcp-token: ${DARKFLEET_MCP_TOKEN}
     mcp-timeout: 20s
     schedule-enabled: true
-    daily-cron: "0 0 6 * * *"
+    # Romanian time: after the free Gemini quota resets (10:00, or 09:00 for a few weeks a year)
+    daily-cron: "0 15 10 * * *"
     lookback: 48h
     daily-budget: 30
     max-pages: 10
