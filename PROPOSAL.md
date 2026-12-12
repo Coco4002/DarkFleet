@@ -12,7 +12,7 @@ The system runs permanently on a public server. Anyone can open the live map; an
 
 - **Live map** of all vessels in the region, moving smoothly between position reports, with a time slider to replay the last seven days.
 - **Vessel details** on click: name, flag, type, size, speed, destination, recent track and a photo where a freely licensed one exists.
-- **Detections:** unexplained AIS gaps, loitering offshore, potential ship-to-ship encounters between tankers or cargo ships (AIS types 70–89) away from ports and anchorages, and identity inconsistencies (a vessel reporting a different IMO number or name, or one IMO number appearing under several MMSIs). A draught change after an encounter is attached as supporting evidence.
+- **Detections:** unexplained AIS gaps, loitering offshore, potential ship-to-ship encounters between tankers or cargo ships (AIS types 70–89) away from ports and anchorages, and identity inconsistencies (a vessel reporting different IMO numbers, or one IMO number appearing under several MMSIs). A draught change after an encounter is attached as supporting evidence.
 - **Cross-source checks:** a vessel lost by one feed but still seen by the other is a coverage gap, not a "dark" event. When a whole feed goes down, its gaps are not reported as vessel behaviour.
 - **Coverage map** per grid cell and hour, so gaps in poorly covered water are suppressed rather than flagged.
 - **Vessel profiles** (analysts only) with identity history and sanctions-list matches.
