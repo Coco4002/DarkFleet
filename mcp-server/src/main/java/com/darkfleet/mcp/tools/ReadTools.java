@@ -101,7 +101,7 @@ class ReadTools {
             @McpToolParam(required = false, description = "Started at or after, UTC") String from,
             @McpToolParam(required = false, description = "Started before, UTC") String to,
             @McpToolParam(required = false, description = "Area as minLon,minLat,maxLon,maxLat, e.g. 22.5,59.4,28.5,60.8") String bbox,
-            @McpToolParam(required = false, description = "When true, return only detections with no assessment, case, or pending/approved case proposal") Boolean unhandled,
+            @McpToolParam(required = false, description = "When true, return only detections with no assessment, case, or pending/approved case or watchlist proposal") Boolean unhandled,
             @McpToolParam(required = false, description = "Page number from 0") Integer page,
             @McpToolParam(required = false, description = "Page size, 1 to 200; default 50") Integer size) {
         return Results.run("list_events", () -> intelligence.get("/api/v1/detections",

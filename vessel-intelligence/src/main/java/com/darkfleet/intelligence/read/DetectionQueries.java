@@ -43,7 +43,7 @@ public class DetectionQueries {
      * @param mmsi      either vessel of the detection
      * @param bbox      area the detection lies in; detections without a position never match it
      * @param unhandled when {@code true}, only detections with no assessment, no case, and no pending or
-     *                  approved CASE proposal referencing them
+     *                  approved case proposal about them, or watchlist proposal naming them as evidence
      */
     public PageResult<DetectionView> list(DetectionType type, DetectionStatus status, String mmsi, Instant from,
                                           Instant to, BoundingBox bbox, Boolean unhandled, int page, int size) {
@@ -82,8 +82,9 @@ public class DetectionQueries {
             where.add("""
                     NOT EXISTS (
                         SELECT 1 FROM proposal p
-                        WHERE p.type = 'CASE' AND p.status IN ('PENDING', 'APPROVED')
-                          AND jsonb_exists(p.payload->'detectionIds', d.detection_id)
+                        WHERE p.status IN ('PENDING', 'APPROVED')
+                          AND (p.type = 'CASE' AND jsonb_exists(p.payload->'detectionIds', d.detection_id)
+                               OR p.type = 'WATCHLIST_CHANGE' AND p.evidence->>'detectionId' = d.detection_id)
                     )""");
         }
         String sql = "SELECT " + Mappers.DETECTION_COLUMNS + " FROM detection d"

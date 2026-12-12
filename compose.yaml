@@ -286,7 +286,7 @@ services:
   mcp-server:
     <<: *service
     # light: an HTTP proxy with no state of its own
-    mem_limit: 384m
+    mem_limit: 512m
     build:
       context: .
       args:

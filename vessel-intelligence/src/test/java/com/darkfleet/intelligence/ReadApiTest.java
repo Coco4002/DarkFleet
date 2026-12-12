@@ -189,11 +189,22 @@ class ReadApiTest extends IntegrationTest {
         String dPendingCase = "unhandled:pending-case";
         String dApprovedCase = "unhandled:approved-case";
         String dRejectedCase = "unhandled:rejected-case";
+        String dWatchlist = "unhandled:watchlist";
         seed.detection(dOpen, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:00:00Z", null, 59.5, 24.0, CELL);
         seed.detection(dAssessed, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:01:00Z", null, 59.5, 24.0, CELL);
         seed.detection(dPendingCase, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:02:00Z", null, 59.5, 24.0, CELL);
         seed.detection(dApprovedCase, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:03:00Z", null, 59.5, 24.0, CELL);
         seed.detection(dRejectedCase, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:04:00Z", null, 59.5, 24.0, CELL);
+
+        seed.detection(dWatchlist, "UNEXPLAINED_GAP", "OPEN", unhandledMmsi, null, "2026-11-12T12:05:00Z", null, 59.5, 24.0, CELL);
+
+        // 0. A pending watchlist proposal that names dWatchlist in its evidence handles it
+        mvc.perform(post(SERVICE_KEY, "/api/v1/proposals", java.util.Map.of(
+                "type", "WATCHLIST_CHANGE",
+                "payload", java.util.Map.of("action", "ADD", "mmsi", unhandledMmsi, "reason", "Repeated gaps"),
+                "rationale", "Needs watching",
+                "evidence", java.util.Map.of("detectionId", dWatchlist),
+                "requestId", "unhandled-test-watchlist"))).andExpect(status().isCreated());
 
         // 1. Assessment handles dAssessed
         mvc.perform(post(SERVICE_KEY, "/api/v1/assessments", java.util.Map.of(
@@ -237,11 +248,11 @@ class ReadApiTest extends IntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[*].detectionId", containsInAnyOrder(dOpen, dRejectedCase)));
 
-        // Without unhandled=true, all five are returned
+        // Without unhandled=true, all six are returned
         mvc.perform(get(SERVICE_KEY, "/api/v1/detections?mmsi=" + unhandledMmsi
                         + "&from=2026-11-12T12:00:00Z&to=2026-11-12T13:00:00Z"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items", hasSize(5)));
+                .andExpect(jsonPath("$.items", hasSize(6)));
     }
 
     @Test
