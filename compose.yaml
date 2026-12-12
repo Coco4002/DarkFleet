@@ -163,6 +163,8 @@ services:
 
   track-detection:
     <<: *service
+    # its state stores live outside the Java heap
+    mem_limit: 1g
     build:
       context: .
       args:

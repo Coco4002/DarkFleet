@@ -53,6 +53,14 @@ class AgentControllerTest {
     private McpToolGateway gateway;
 
     @Test
+    void theApiIsDescribedInOpenApi() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/agent/runs'].post.responses['409']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/agent/status'].get").exists());
+    }
+
+    @Test
     void healthIsPublicAndAdminEndpointsRequireAdminRole() throws Exception {
         when(gateway.listEvents(any(), any(), anyInt(), anyInt(), anyBoolean()))
                 .thenReturn(JsonSerde.mapper().valueToTree(Map.of("items", List.of(), "hasMore", false)));
