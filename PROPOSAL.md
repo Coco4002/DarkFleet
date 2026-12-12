@@ -60,14 +60,13 @@ Vessel Intelligence is the only service that writes the main database. Every oth
 | [Fintraffic Digitraffic](https://digitraffic.fi/en/marine-traffic) | Live AIS, Gulf of Finland (Finnish state network) | Free, CC BY 4.0 (credit "Fintraffic / digitraffic.fi"); MQTT over WebSocket + REST |
 | [Danish Maritime Authority](https://www.dma.dk/safety-at-sea/navigational-information/ais-data) | Historical AIS, Danish straits | Free CSV downloads; used for replay and testing |
 | [OpenSanctions maritime](https://www.opensanctions.org/articles/2025-05-27-maritime-download) | Sanctioned vessels by IMO number | CSV, CC BY-NC 4.0 (non-commercial) |
-| [Global Fishing Watch API](https://globalfishingwatch.org/our-apis/documentation) | Vessel registry details and independent AIS-gap events for cross-checking | Free token, non-commercial use |
 | [Wikimedia Commons](https://commons.wikimedia.org/) | Vessel photos, looked up by IMO number | Free licences, credited per photo |
 
-All feeds are normalised to one schema (MMSI, time, position, speed and course, source, message type, ingestion time). Static vessel messages (AIS type 5: IMO, name, ship type, dimensions, draught, destination) are ingested too, linking live MMSI tracks to IMO-based sanctions records even when a ship changes flag and MMSI. Conflicting reports are kept, not overwritten, and replayed data is always marked historical. Global Fishing Watch is optional enrichment, not a required feed.
+All feeds are normalised to one schema (MMSI, time, position, speed and course, source, message type, ingestion time). Static vessel messages (AIS type 5: IMO, name, ship type, dimensions, draught, destination) are ingested too, linking live MMSI tracks to IMO-based sanctions records even when a ship changes flag and MMSI. Conflicting reports are kept, not overwritten, and replayed data is always marked historical.
 
 ## Agentic AI
 
-Rules produce candidate events; the agent decides what they mean. Every morning it investigates each open candidate: it pulls the track, the coverage around a gap, what the other feed saw, identity history and sanctions matches, weighs competing explanations (receiver gap, equipment fault, deliberate shutdown, normal operations such as waiting at anchor), and proposes an action with a confidence level and the evidence behind it. It may also conclude that no action is needed, and that verdict is recorded too. If a rule keeps misfiring in one area, it can propose changing the rule. It then writes a daily brief of the region's notable activity. Each run has a bounded number of calls and retries.
+Rules produce candidate events; the agent decides what they mean. Every morning it investigates the most important open candidates, 30 a day to stay within the free model quota, while fixed rules sort the rest. For each one it pulls the track, the coverage around a gap, what the other feed saw, identity history and sanctions matches, weighs competing explanations (receiver gap, equipment fault, deliberate shutdown, normal operations such as waiting at anchor), and proposes an action with a confidence level and the evidence behind it. It may also conclude that no action is needed, and that verdict is recorded too. It then writes a daily brief of the region's notable activity. Each run has a bounded number of calls and retries.
 
 **MCP server tools** (remote, Streamable HTTP):
 
@@ -77,13 +76,13 @@ Rules produce candidate events; the agent decides what they mean. Every morning 
 
 Proposals never write directly: Vessel Intelligence validates them and they wait for analyst approval, with an audit trail of who approved what and when.
 
-**Evaluation.** The agent is compared with a fixed rules-only classifier on the same candidates: correct classification, false-alarm rate, and unwarranted proposals. No open dataset records whether a ship switched off AIS on purpose, so cases are labelled by what can be observed and checked: the kind of gap and whether an analyst should look at it. The set mixes about 20 constructed cases with known answers (for example, a real track with one feed's reports removed) and about 30 real candidates from our recordings, labelled by hand against a written rubric and cross-checked with sanctions lists and Global Fishing Watch. Cases used to tune the agent are kept apart from those used to score it, and the result is presented as an exploratory comparison.
+**Evaluation.** The agent is compared with a fixed rules-only classifier on the same candidates: correct classification, false-alarm rate, and unwarranted proposals. No open dataset records whether a ship switched off AIS on purpose, so cases are labelled by what can be observed and checked: the kind of gap and whether an analyst should look at it. The set mixes about 20 constructed cases with known answers and about 30 real candidates recorded from the live system, labelled before any model sees them. Cases used to tune the agent are kept apart from those used to score it, and the result is presented as an exploratory comparison.
 
 ## Access
 
 - **Anyone:** live map, seven-day replay, vessel details and photos, coverage map.
 - **Analyst:** detections, vessel profiles, cases, the daily brief, approving or rejecting proposals.
-- **Administrator:** analyst rights, approving rule changes, managing analyst accounts.
+- **Administrator:** analyst rights, approving rule changes.
 
 ## Tech stack and platforms
 
@@ -105,9 +104,16 @@ Proposals never write directly: Vessel Intelligence validates them and they wait
 | Risk | Mitigation |
 | --- | --- |
 | Receiver range mistaken for "going dark" | Coverage per cell and hour; second feed as cross-check; feed-health tracking; low-coverage gaps suppressed |
-| GNSS jamming in the Baltic creating false position jumps | Position jumps and positions on land are not treated as vessel behaviour |
+| GNSS jamming in the Baltic creating false position jumps | A silence that ends with an impossible jump is classified as an equipment fault, not as vessel behaviour |
 | Thin or quiet live feed at demo time | Recorded real AIS replayed through the same pipeline, labelled as replay |
 | Agent adds little over rules | Rules only create candidates; agent judged against a rules-only baseline |
 | Wrongly accusing a vessel | Neutral wording; detections visible only to analysts; every proposal needs approval |
 | Data volume | Bounded region, short Kafka retention, seven days of track history in daily partitions |
 | aisstream redistribution terms unclear | The map is shown for the course only; the terms are checked before any wider use |
+
+## Possible future features
+
+- Managing analyst accounts from the web application; for now they are set in the server configuration.
+- Cross-checking AIS gaps and vessel details with the Global Fishing Watch API.
+- A GNSS interference layer that recognises jammed areas, false position jumps and positions on land.
+- The agent proposing rule changes by itself when a rule keeps misfiring in one area; the MCP tool for it already exists.
