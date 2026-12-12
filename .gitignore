@@ -12,6 +12,9 @@ target/
 # coverage test recordings
 tools/coverage-test/data/
 
+# replay files and recorded cases
+/data/
+
 # database backups (deploy/backup/backup.sh)
 backups/
 
