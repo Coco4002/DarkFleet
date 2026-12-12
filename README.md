@@ -72,7 +72,7 @@ The MCP server is at `/mcp` and needs `Authorization: Bearer <DARKFLEET_MCP_TOKE
 
 ## The agent
 
-Every day at 06:00 UTC the agent takes the detections of the last 48 hours that nobody has handled yet. The 30 most important go to Gemini, which looks up the ship's profile, its track and the coverage around it before choosing one outcome: propose a case, propose a watchlist change, or record why nothing needs to be done. Fixed rules sort the rest. The day ends in a brief on the analyst screen.
+Every day at 10:15 Romanian time, just after the free Gemini quota resets, the agent takes the detections of the last 48 hours that nobody has handled yet. The 30 most important go to Gemini, which looks up the ship's profile, its track and the coverage around it before choosing one outcome: propose a case, propose a watchlist change, or record why nothing needs to be done. Fixed rules sort the rest. The day ends in a brief on the analyst screen.
 
 If Gemini or a write fails, the detection stays open for the next run. Text broadcast by ships, such as names and destinations, is treated as data and never as instructions.
 

@@ -15,7 +15,7 @@ import java.util.Objects;
  * @param mcpToken                 bearer token sent to the MCP server ({@code DARKFLEET_MCP_TOKEN})
  * @param mcpTimeout               request timeout for each MCP call
  * @param scheduleEnabled          true to run the daily investigation on {@link #dailyCron}
- * @param dailyCron                UTC cron expression for the daily run (normally {@code 0 0 6 * * *})
+ * @param dailyCron                cron expression for the daily run, in Romanian time
  * @param lookback                 how far back each run fetches unhandled detections; longer than a day, because a detection
  *                                 appears an hour or more after it started, and failed ones are tried again
  * @param dailyBudget              maximum detections investigated by the LLM per run (rest go to the baseline)

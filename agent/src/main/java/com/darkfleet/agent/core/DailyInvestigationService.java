@@ -77,7 +77,7 @@ public class DailyInvestigationService {
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
-    @Scheduled(cron = "${darkfleet.agent.daily-cron}", zone = "UTC")
+    @Scheduled(cron = "${darkfleet.agent.daily-cron}", zone = "Europe/Bucharest")
     public void scheduledRun() {
         if (!properties.scheduleEnabled()) {
             return;
