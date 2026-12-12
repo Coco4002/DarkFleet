@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies {@link StreamableMcpToolGateway} over real HTTP against an embedded Streamable HTTP
- * JSON-RPC MCP server: Bearer token auth, schema capability detection, JSON parsing, and tool errors.
+ * JSON-RPC MCP server: Bearer token auth, JSON parsing, and tool errors.
  */
 class StreamableMcpToolGatewayTest {
 
@@ -40,9 +40,9 @@ class StreamableMcpToolGatewayTest {
     }
 
     @Test
-    void authenticatesDetectsCapabilitiesAndCallsTools() throws Exception {
+    void authenticatesListsReadToolsAndCallsTools() throws Exception {
         List<String> seenAuth = new CopyOnWriteArrayList<>();
-        server = startStubMcpServer(seenAuth, true, true);
+        server = startStubMcpServer(seenAuth);
 
         AgentProperties props = new AgentProperties(
                 "http://localhost:" + server.getAddress().getPort(),
@@ -62,12 +62,10 @@ class StreamableMcpToolGatewayTest {
         );
 
         try (StreamableMcpToolGateway gateway = new StreamableMcpToolGateway(props)) {
-            assertTrue(gateway.supportsUnhandledFilter());
-            assertTrue(gateway.hasTool("publish_daily_brief"));
             assertEquals(1, gateway.readTools().size());
 
             JsonNode result = gateway.callTool("list_events", Map.of("page", 0, "size", 10, "unhandled", true));
-            assertEquals(0, result.path("totalElements").asInt());
+            assertFalse(result.path("hasMore").asBoolean());
 
             McpToolException err = assertThrows(McpToolException.class,
                     () -> gateway.callTool("failing_tool", Map.of()));
@@ -79,17 +77,14 @@ class StreamableMcpToolGatewayTest {
         assertTrue(seenAuth.stream().allMatch(h -> ("Bearer " + TOKEN).equals(h)));
     }
 
-    private static HttpServer startStubMcpServer(List<String> seenAuth,
-                                                 boolean includeUnhandledParam,
-                                                 boolean includeBriefTool) throws IOException {
+    private static HttpServer startStubMcpServer(List<String> seenAuth) throws IOException {
         HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        http.createContext("/mcp", exchange -> handleMcp(exchange, seenAuth, includeUnhandledParam, includeBriefTool));
+        http.createContext("/mcp", exchange -> handleMcp(exchange, seenAuth));
         http.start();
         return http;
     }
 
-    private static void handleMcp(HttpExchange exchange, List<String> seenAuth,
-                                  boolean includeUnhandledParam, boolean includeBriefTool) throws IOException {
+    private static void handleMcp(HttpExchange exchange, List<String> seenAuth) throws IOException {
         String auth = exchange.getRequestHeaders().getFirst("Authorization");
         if (auth != null) {
             seenAuth.add(auth);
@@ -122,7 +117,7 @@ class StreamableMcpToolGatewayTest {
                     "capabilities", Map.of("tools", Map.of()),
                     "serverInfo", Map.of("name", "stub-mcp", "version", "1.0.0")
             );
-            case "tools/list" -> Map.of("tools", stubTools(includeUnhandledParam, includeBriefTool));
+            case "tools/list" -> Map.of("tools", stubTools());
             case "tools/call" -> handleToolCall(req.path("params"));
             default -> Map.of();
         };
@@ -140,21 +135,15 @@ class StreamableMcpToolGatewayTest {
         exchange.close();
     }
 
-    private static List<Map<String, Object>> stubTools(boolean includeUnhandledParam, boolean includeBriefTool) {
+    private static List<Map<String, Object>> stubTools() {
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("page", Map.of("type", "integer"));
-        if (includeUnhandledParam) {
-            props.put("unhandled", Map.of("type", "boolean"));
-        }
         Map<String, Object> listEvents = Map.of(
                 "name", "list_events",
                 "description", "List detections",
                 "inputSchema", Map.of("type", "object", "properties", props),
                 "annotations", Map.of("readOnlyHint", true)
         );
-        if (!includeBriefTool) {
-            return List.of(listEvents);
-        }
         Map<String, Object> publishBrief = Map.of(
                 "name", "publish_daily_brief",
                 "description", "Publish brief",
@@ -173,7 +162,7 @@ class StreamableMcpToolGatewayTest {
         }
         return Map.of(
                 "isError", false,
-                "content", List.of(Map.of("type", "text", "text", "{\"items\":[],\"totalElements\":0}"))
+                "content", List.of(Map.of("type", "text", "text", "{\"items\":[],\"hasMore\":false}"))
         );
     }
 }

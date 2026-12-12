@@ -71,4 +71,14 @@ class InvestigationDecisionTest {
                 }
                 """));
     }
+
+    @Test
+    void keepsWithinVisLimitsAndAcceptsNullEvidenceValues() {
+        InvestigationDecision decision = InvestigationDecision.parse("""
+                {"outcome": "RECORD_ASSESSMENT", "category": "RECEIVER_GAP", "rationale": "%s",
+                 "evidence": {"impliedSpeedKnots": null}}
+                """.formatted("x".repeat(5000)));
+        assertEquals(4000, decision.rationale().length());
+        assertTrue(decision.evidence().containsKey("impliedSpeedKnots"));
+    }
 }

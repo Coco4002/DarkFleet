@@ -12,8 +12,9 @@ spring:
         api-key: ${GEMINI_API_KEY}
         chat:
           options:
-            model: ${DARKFLEET_GEMINI_MODEL:gemini-2.5-flash}
+            model: gemini-3.5-flash-lite
             temperature: 0.2
+            thinking-level: high
     mcp:
       client:
         # The agent manages its own authenticated Streamable HTTP MCP client (Bearer token).
@@ -33,21 +34,22 @@ management:
 
 darkfleet:
   agent:
-    mcp-url: ${DARKFLEET_MCP_URL:http://localhost:8090}
+    mcp-url: ${DARKFLEET_MCP_URL}
     mcp-endpoint: /mcp
     mcp-token: ${DARKFLEET_MCP_TOKEN}
     mcp-timeout: 20s
-    schedule-enabled: ${DARKFLEET_AGENT_SCHEDULE_ENABLED:true}
-    daily-cron: ${DARKFLEET_AGENT_DAILY_CRON:0 0 6 * * *}
-    lookback: 24h
-    daily-budget: ${DARKFLEET_AGENT_DAILY_BUDGET:30}
+    schedule-enabled: true
+    daily-cron: "0 0 6 * * *"
+    lookback: 48h
+    daily-budget: 30
     max-pages: 10
     max-tool-calls-per-detection: 6
     max-tool-calls-per-run: 200
     max-retries: 2
-    retry-backoff: 2s
-    # Gemini free tier pacing: keep calls spaced so a 30-detection run stays comfortably under RPM limits.
-    min-model-call-interval: 4s
+    # long enough for a per-minute limit to pass within two retries
+    retry-backoff: 15s
+    # Gemini free tier pacing, applied to every request, including the ones after each tool call.
+    min-model-call-interval: 5s
     # Rules-only baseline thresholds (used for overflow beyond daily-budget and for evaluation comparison).
     baseline:
       thin-coverage-positions: 100

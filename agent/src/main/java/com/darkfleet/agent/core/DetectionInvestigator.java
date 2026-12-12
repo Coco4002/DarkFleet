@@ -5,12 +5,14 @@ import com.darkfleet.agent.mcp.BoundedReadToolCallback;
 import com.darkfleet.agent.mcp.McpToolGateway;
 import com.darkfleet.agent.model.DetectionCandidate;
 import com.darkfleet.agent.model.InvestigationDecision;
+import com.darkfleet.agent.model.InvestigationDecision.Outcome;
 import com.darkfleet.common.kafka.JsonSerde;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -20,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * Investigates one detection using Gemini and the MCP server's read-only tools. Does not write any
@@ -46,15 +49,25 @@ public class DetectionInvestigator {
             3. Always consider competing benign explanations before escalating:
                - RECEIVER_GAP: thin AIS coverage around the position (check get_coverage), or one feed stopped
                  hearing the vessel while coverage there was sparse.
-               - EQUIPMENT_FAULT: erratic/intermittent positions, transponder dropouts, or bad telemetry.
+               - EQUIPMENT_FAULT: erratic/intermittent positions, transponder dropouts, or bad telemetry, such as
+                 a second IMO number seen only briefly next to a long-standing one.
                - NORMAL_OPERATIONS: stopped near a port or anchorage (many stopped vessels in get_coverage),
                  pilot boarding, or normal transit.
                - INSUFFICIENT_EVIDENCE: data is missing or ambiguous; do not guess.
                - DELIBERATE_SHUTDOWN: unexplained silence or encounter in well-covered waters, especially with
                  sanctioned/listed/watchlisted vessels, tankers, identity conflicts, or draught changes.
+               A sanctioned or watchlisted vessel that loiters or waits in open water away from ports, or goes
+               silent for hours in well-covered water, deserves an analyst's look (PROPOSE_CASE) even when its
+               behaviour alone could be routine.
             4. Stay within your tool call budget. Typically check get_vessel_profile, get_coverage near the
                detection position/time, and get_track around the detection window (plus search_encounters when
                relevant). Stop calling tools once you have enough evidence or if a tool reports limitReached.
+               In the evidence, gapMinutes, minMinutes, maxSpeedKnots and maxDistanceMeters are the detection
+               rule's thresholds, not measurements; how long it lasted is durationMinutes or, for an OPEN
+               detection, the silence get_track reports up to now.
+               For a closed gap, compare impliedSpeedKnots (distance covered over the silence) with
+               lastSpeedKnots: close values mean the vessel simply kept sailing unseen. If it was slower, consider
+               a normal slowdown near a port or in traffic before calling the gap suspicious.
             5. Choose EXACTLY ONE outcome:
                - "PROPOSE_CASE": warrants analyst review as a case (requires neutral "title" <= 200 chars).
                - "PROPOSE_WATCHLIST_CHANGE": warrants adding/removing the vessel on the watchlist (requires
@@ -76,7 +89,7 @@ public class DetectionInvestigator {
             }
             """;
 
-    public record Analysis(InvestigationDecision decision, int toolCallsUsed, boolean fallback) {
+    public record Analysis(InvestigationDecision decision, int toolCallsUsed, boolean baseline) {
     }
 
     private final ChatClient chatClient;
@@ -97,34 +110,39 @@ public class DetectionInvestigator {
         this.sleeper = Objects.requireNonNull(sleeper, "sleeper");
     }
 
+    /** @throws IllegalStateException when the model gave no valid decision within the allowed attempts */
     public Analysis analyze(DetectionCandidate candidate, RunBudget budget) {
         Objects.requireNonNull(candidate, "candidate");
         Objects.requireNonNull(budget, "budget");
 
-        int beforeCalls = budget.toolCallsUsedFor(candidate.detectionId());
-        List<ToolCallback> readCallbacks = buildReadCallbacks(candidate.detectionId(), budget);
         String userPrompt = buildUserPrompt(candidate);
 
         int maxAttempts = properties.maxRetries() + 1;
         Duration wait = properties.retryBackoff();
-        String lastFailure = null;
+        RuntimeException lastFailure = null;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
-                budget.paceModelCall();
-                String raw = chatClient.prompt()
+                // each attempt gets the full allowance; the run's total still bounds them all
+                String attemptId = candidate.detectionId() + "#" + attempt;
+                ChatResponse response = chatClient.prompt()
                         .system(SYSTEM_PROMPT)
                         .user(userPrompt)
-                        .toolCallbacks(readCallbacks)
+                        .toolCallbacks(buildReadCallbacks(attemptId, budget))
+                        .advisors(new PacingAdvisor(budget, properties.maxToolCallsPerDetection() + 2))
                         .call()
-                        .content();
-                InvestigationDecision decision = InvestigationDecision.parse(raw);
-                int used = budget.toolCallsUsedFor(candidate.detectionId()) - beforeCalls;
-                return new Analysis(decision, used, false);
+                        .chatResponse();
+                InvestigationDecision decision = InvestigationDecision.parse(text(response));
+                if (decision.outcome() == Outcome.PROPOSE_WATCHLIST_CHANGE
+                        && "ADD".equals(decision.watchlistAction()) == candidate.watchlisted()) {
+                    throw new IllegalArgumentException("watchlist " + decision.watchlistAction()
+                            + " proposed for a vessel that is " + (candidate.watchlisted() ? "already" : "not") + " on it");
+                }
+                return new Analysis(decision, budget.toolCallsUsedFor(attemptId), false);
             } catch (RuntimeException e) {
-                lastFailure = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                lastFailure = e;
                 log.warn("Investigation attempt {}/{} for {} failed: {}",
-                        attempt, maxAttempts, candidate.detectionId(), lastFailure);
+                        attempt, maxAttempts, candidate.detectionId(), e.toString());
                 if (attempt < maxAttempts && !wait.isZero()) {
                     try {
                         sleeper.sleep(wait);
@@ -137,11 +155,14 @@ public class DetectionInvestigator {
             }
         }
 
-        int used = budget.toolCallsUsedFor(candidate.detectionId()) - beforeCalls;
-        InvestigationDecision fallback = InvestigationDecision.fallback(
-                "Automated investigation could not produce a validated conclusion after "
-                        + maxAttempts + " attempt(s): " + lastFailure);
-        return new Analysis(fallback, used, true);
+        throw new IllegalStateException("No valid decision for " + candidate.detectionId() + " after "
+                + maxAttempts + " attempt(s)", lastFailure);
+    }
+
+    /** Gemini may send one answer in several parts; Spring AI makes each a result of its own. */
+    static String text(ChatResponse response) {
+        return response.getResults().stream().map(result -> result.getOutput().getText())
+                .filter(Objects::nonNull).collect(Collectors.joining());
     }
 
     private List<ToolCallback> buildReadCallbacks(String detectionId, RunBudget budget) {

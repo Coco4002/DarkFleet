@@ -14,7 +14,7 @@ import java.util.Objects;
 
 /**
  * Deterministic, LLM-free rules-only baseline classifier. Evaluates fixed if-then heuristics over
- * structured detection evidence (and optional coverage/profile snapshots) using the exact same
+ * structured detection evidence and the coverage where it started, using the exact same
  * categories and outcomes as {@code DetectionInvestigator}. Serves two roles:
  * <ol>
  *   <li>Handles overflow detections beyond the daily Gemini budget.</li>
@@ -30,18 +30,12 @@ public class RulesBaselineClassifier {
         this.properties = Objects.requireNonNull(properties, "properties");
     }
 
-    /** Fast classification using only the detection candidate and its embedded evidence JSON. */
-    public InvestigationDecision classify(DetectionCandidate candidate, Instant now) {
-        return classify(candidate, now, null, null);
-    }
-
-    /** Classification using the detection plus optional coverage and vessel profile JSON from MCP. */
-    public InvestigationDecision classify(DetectionCandidate candidate, Instant now,
-                                          JsonNode coverage, JsonNode vesselProfile) {
+    /** @param coverage {@code get_coverage} answer for where the detection started; null without a position */
+    public InvestigationDecision classify(DetectionCandidate candidate, Instant now, JsonNode coverage) {
         Objects.requireNonNull(candidate, "candidate");
         Objects.requireNonNull(now, "now");
 
-        Context ctx = Context.extract(candidate, now, coverage, vesselProfile);
+        Context ctx = Context.extract(candidate, now, coverage);
         return switch (candidate.type()) {
             case IDENTITY_INCONSISTENCY -> classifyIdentity(candidate, ctx);
             case POTENTIAL_ENCOUNTER -> classifyEncounter(candidate, ctx);
@@ -51,15 +45,10 @@ public class RulesBaselineClassifier {
     }
 
     private InvestigationDecision classifyIdentity(DetectionCandidate candidate, Context ctx) {
-        if (ctx.telemetryFault) {
-            return assessment(Category.EQUIPMENT_FAULT,
-                    "Baseline rule: identity inconsistency coincides with malformed or intermittent telemetry; no analyst action proposed.",
-                    ctx.toEvidenceMap("identity_telemetry_fault"));
-        }
         if (ctx.highRisk && !ctx.watchlisted && candidate.imoNumber() != null) {
             return watchlistAdd(candidate,
-                    "Overlapping AIS identity reports on listed/sanctioned vessel",
-                    "Baseline rule: overlapping MMSI/IMO identity reports on a listed vessel warrant watchlist tracking for analyst review.",
+                    "Overlapping AIS identity reports on sanctioned vessel",
+                    "Baseline rule: overlapping MMSI/IMO identity reports on a sanctioned vessel warrant watchlist tracking for analyst review.",
                     properties.highRiskConfidence(),
                     ctx.toEvidenceMap("identity_high_risk_watchlist"));
         }
@@ -77,19 +66,20 @@ public class RulesBaselineClassifier {
                             + " stopped vessel(s), consistent with port or anchorage operations.",
                     ctx.toEvidenceMap("encounter_in_port"));
         }
-        if (ctx.draughtChanged(properties.significantDraughtChangeMeters()) || ctx.highRisk || candidate.isTanker()) {
+        if (ctx.draughtChanged(properties.significantDraughtChangeMeters()) || ctx.highRisk
+                || candidate.listed() || candidate.isTanker()) {
             String title = candidate.otherMmsi() != null
                     ? "Potential encounter between MMSI " + candidate.mmsi() + " and " + candidate.otherMmsi()
                     : "Potential encounter involving MMSI " + candidate.mmsi();
             return proposeCase(
                     title,
-                    "Baseline rule: open-water potential encounter involving a tanker, listed vessel, or observed draught change; queued for analyst review.",
+                    "Baseline rule: open-water potential encounter involving a tanker, listed or watchlisted vessel, or observed draught change; queued for analyst review.",
                     properties.highRiskConfidence(),
                     ctx.toEvidenceMap("encounter_escalated"));
         }
-        if (ctx.durationMinutes <= 0 && (!ctx.hasCoverageData || ctx.windowPositions == 0)) {
+        if (!ctx.hasCoverageData) {
             return assessment(Category.INSUFFICIENT_EVIDENCE,
-                    "Baseline rule: encounter record lacks duration and coverage context for further assessment.",
+                    "Baseline rule: no coverage data where the vessels met, so the area cannot be judged.",
                     ctx.toEvidenceMap("encounter_insufficient"));
         }
         return proposeCase(
@@ -100,14 +90,14 @@ public class RulesBaselineClassifier {
     }
 
     private InvestigationDecision classifyGap(DetectionCandidate candidate, Context ctx) {
-        if (ctx.telemetryFault || (ctx.impliedSpeedKnots != null && ctx.impliedSpeedKnots > properties.erraticSpeedMaxKnots())) {
+        if (ctx.impliedSpeedKnots != null && ctx.impliedSpeedKnots > properties.erraticSpeedMaxKnots()) {
             return assessment(Category.EQUIPMENT_FAULT,
-                    "Baseline rule: gap telemetry shows implausible implied speed or intermittent transponder dropouts.",
+                    "Baseline rule: the vessel reappeared at a position it could only reach at an implausible speed.",
                     ctx.toEvidenceMap("gap_equipment_fault"));
         }
-        if (ctx.inPortOrAnchorage(properties.portStoppedVessels()) || ctx.mooredOrAnchored) {
+        if (ctx.inPortOrAnchorage(properties.portStoppedVessels())) {
             return assessment(Category.NORMAL_OPERATIONS,
-                    "Baseline rule: vessel was moored, anchored, or in a port/anchorage cell during the AIS gap.",
+                    "Baseline rule: vessel was in a port or anchorage cell when the AIS gap started.",
                     ctx.toEvidenceMap("gap_port_or_moored"));
         }
         if (ctx.thinCoverage(properties.thinCoveragePositions()) && !ctx.highRisk) {
@@ -124,8 +114,8 @@ public class RulesBaselineClassifier {
         if (ctx.highRisk && (ctx.durationMinutes >= properties.escalateGapMinutes() || ctx.wellCovered(properties.thinCoveragePositions()))) {
             if (!ctx.watchlisted && ctx.durationMinutes < properties.escalateGapMinutes() * 2) {
                 return watchlistAdd(candidate,
-                        "Unexplained AIS gap on listed/sanctioned vessel in covered waters",
-                        "Baseline rule: listed or sanctioned vessel had an unexplained AIS gap in covered waters; proposed for watchlist review.",
+                        "Unexplained AIS gap on sanctioned vessel in covered waters",
+                        "Baseline rule: sanctioned or watchlisted vessel had an unexplained AIS gap in covered waters; proposed for watchlist review.",
                         properties.highRiskConfidence(),
                         ctx.toEvidenceMap("gap_high_risk_watchlist"));
             }
@@ -145,18 +135,18 @@ public class RulesBaselineClassifier {
                     properties.standardConfidence(),
                     ctx.toEvidenceMap("gap_prolonged_covered"));
         }
-        if (!ctx.hasCoverageData && ctx.impliedSpeedKnots == null && ctx.durationMinutes < properties.escalateGapMinutes()) {
+        if (!ctx.hasCoverageData) {
             return assessment(Category.INSUFFICIENT_EVIDENCE,
-                    "Baseline rule: insufficient coverage and reappearance data to distinguish a reception gap from other causes.",
+                    "Baseline rule: no coverage data to distinguish a reception gap from other causes.",
                     ctx.toEvidenceMap("gap_insufficient"));
         }
-        return assessment(Category.RECEIVER_GAP,
-                "Baseline rule: short unexplained gap without elevated risk indicators; recorded as likely reception gap.",
-                ctx.toEvidenceMap("gap_default_receiver"));
+        return assessment(Category.INSUFFICIENT_EVIDENCE,
+                "Baseline rule: the gap is in covered waters, without elevated risk indicators; the evidence does not explain it.",
+                ctx.toEvidenceMap("gap_unexplained"));
     }
 
     private InvestigationDecision classifyLoitering(DetectionCandidate candidate, Context ctx) {
-        if (ctx.inPortOrAnchorage(properties.portStoppedVessels()) || ctx.mooredOrAnchored) {
+        if (ctx.inPortOrAnchorage(properties.portStoppedVessels())) {
             return assessment(Category.NORMAL_OPERATIONS,
                     "Baseline rule: slow movement occurred in a port or anchorage area, consistent with normal operations.",
                     ctx.toEvidenceMap("loitering_in_port"));
@@ -165,7 +155,7 @@ public class RulesBaselineClassifier {
             return proposeCase(
                     "Prolonged open-water loitering for MMSI " + candidate.mmsi(),
                     "Baseline rule: prolonged slow movement away from anchorages (" + ctx.durationMinutes
-                            + " min) on a tanker or listed vessel; queued for analyst review.",
+                            + " min) on a tanker, sanctioned or watchlisted vessel; queued for analyst review.",
                     ctx.highRisk ? properties.highRiskConfidence() : properties.standardConfidence(),
                     ctx.toEvidenceMap("loitering_escalated"));
         }
@@ -195,8 +185,6 @@ public class RulesBaselineClassifier {
             long durationMinutes,
             boolean highRisk,
             boolean watchlisted,
-            boolean mooredOrAnchored,
-            boolean telemetryFault,
             boolean hasCoverageData,
             int windowPositions,
             int maxStoppedVessels,
@@ -204,94 +192,30 @@ public class RulesBaselineClassifier {
             Double impliedSpeedKnots,
             Double maxDraughtChangeMeters
     ) {
-        static Context extract(DetectionCandidate candidate, Instant now, JsonNode coverage, JsonNode profile) {
-            JsonNode ev = candidate.evidence();
-            long duration = candidate.durationMinutes(now);
-
-            boolean sanctioned = candidate.sanctioned();
-            boolean listed = candidate.listed();
-            boolean watchlisted = candidate.watchlisted();
-            if (profile != null && profile.isObject()) {
-                if (profile.path("listings").isArray() && !profile.path("listings").isEmpty()) {
-                    listed = true;
-                    for (JsonNode listing : profile.path("listings")) {
-                        for (JsonNode topic : listing.path("topics")) {
-                            if ("sanction".equalsIgnoreCase(topic.asString(""))) {
-                                sanctioned = true;
-                            }
-                        }
-                    }
-                }
-                if (profile.path("watchlist").isArray()) {
-                    for (JsonNode w : profile.path("watchlist")) {
-                        if (w.path("active").asBoolean(false)) {
-                            watchlisted = true;
-                        }
-                    }
-                }
-            }
-            boolean highRisk = sanctioned || listed || watchlisted;
-
-            boolean mooredOrAnchored = false;
-            if (ev != null && ev.isObject()) {
-                JsonNode nav = ev.path("navStatus");
-                if (nav.isInt() && (nav.asInt() == 1 || nav.asInt() == 5)) {
-                    mooredOrAnchored = true;
-                }
-                if (ev.path("inPort").asBoolean(false) || ev.path("nearAnchorage").asBoolean(false)) {
-                    mooredOrAnchored = true;
-                }
-            }
-
-            boolean telemetryFault = false;
-            if (ev != null && ev.isObject()) {
-                if (ev.path("telemetryFault").asBoolean(false)
-                        || ev.path("intermittentDropouts").asBoolean(false)
-                        || ev.path("invalidImoChecksum").asBoolean(false)) {
-                    telemetryFault = true;
-                }
-            }
-
+        static Context extract(DetectionCandidate candidate, Instant now, JsonNode coverage) {
             boolean hasCoverage = false;
-            int totalWindowPositions = 0;
+            int positions = 0;
             int maxStopped = 0;
-            if (coverage != null && coverage.isObject() && coverage.path("cells").isArray()) {
-                JsonNode cells = coverage.path("cells");
-                hasCoverage = true;
-                for (JsonNode cell : cells) {
+            if (coverage != null) {
+                for (JsonNode cell : coverage.path("cells")) {
+                    // a port or anchorage spreads over neighbouring cells; reception is judged in the detection's own
                     maxStopped = Math.max(maxStopped, cell.path("windowMaxStoppedVessels").asInt(0));
-                    maxStopped = Math.max(maxStopped, cell.path("stoppedVessels").asInt(0));
-                    JsonNode bySource = cell.path("windowPositionsBySource");
-                    if (bySource.isObject()) {
-                        for (var entry : bySource.properties()) {
-                            totalWindowPositions += entry.getValue().asInt(0);
-                        }
-                    } else {
-                        JsonNode hourBySource = cell.path("positionsBySource");
-                        if (hourBySource.isObject()) {
-                            for (var entry : hourBySource.properties()) {
-                                totalWindowPositions += entry.getValue().asInt(0);
-                            }
-                        }
+                    if (!cell.path("h3Cell").equals(coverage.path("centerCell"))) {
+                        continue;
+                    }
+                    hasCoverage = true;
+                    for (var entry : cell.path("windowPositionsBySource").properties()) {
+                        positions += entry.getValue().asInt(0);
                     }
                 }
-            } else if (ev != null && ev.isObject()) {
-                if (ev.path("coveragePositions").isNumber()) {
-                    hasCoverage = true;
-                    totalWindowPositions = ev.path("coveragePositions").asInt(0);
-                }
-                if (ev.path("stoppedVessels").isNumber()) {
-                    hasCoverage = true;
-                    maxStopped = ev.path("stoppedVessels").asInt(0);
-                }
             }
-
-            Double lastSpeed = firstNumber(ev, "lastSogKnots", "sogKnots", "previousSpeedKnots");
-            Double impliedSpeed = firstNumber(ev, "impliedSpeedKnots", "reappearanceImpliedSpeedKnots");
-            Double draughtChange = firstNumber(ev, "draughtChangeMeters", "maxDraughtChangeMeters");
-
-            return new Context(duration, highRisk, watchlisted, mooredOrAnchored, telemetryFault,
-                    hasCoverage, totalWindowPositions, maxStopped, lastSpeed, impliedSpeed, draughtChange);
+            JsonNode evidence = candidate.evidence();
+            return new Context(candidate.durationMinutes(now),
+                    // not every listing: an old port-state detention says little about a gap
+                    candidate.sanctioned() || candidate.watchlisted(), candidate.watchlisted(),
+                    hasCoverage, positions, maxStopped,
+                    number(evidence, "lastSpeedKnots"), number(evidence, "impliedSpeedKnots"),
+                    larger(number(evidence, "draughtChangeAMeters"), number(evidence, "draughtChangeBMeters")));
         }
 
         boolean inPortOrAnchorage(int threshold) {
@@ -337,17 +261,16 @@ public class RulesBaselineClassifier {
             return map;
         }
 
-        private static Double firstNumber(JsonNode node, String... keys) {
-            if (node == null || !node.isObject()) {
-                return null;
+        private static Double number(JsonNode node, String key) {
+            JsonNode value = node.path(key);
+            return value.isNumber() ? value.asDouble() : null;
+        }
+
+        private static Double larger(Double a, Double b) {
+            if (a == null || b == null) {
+                return a == null ? b : a;
             }
-            for (String key : keys) {
-                JsonNode v = node.path(key);
-                if (v.isNumber()) {
-                    return v.asDouble();
-                }
-            }
-            return null;
+            return Math.abs(a) >= Math.abs(b) ? a : b;
         }
     }
 }

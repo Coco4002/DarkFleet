@@ -7,15 +7,17 @@ import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
- * One labeled evaluation case combining a detection candidate, its ground-truth observable category
- * and {@code analystShouldLook} label, and the read-only MCP fixture responses (profile, track,
- * coverage, encounters) that both the agent and rules baseline inspect.
+ * One labelled case: a detection as {@code list_events} returns it, what the other MCP read tools
+ * answered about it at {@code observedAt}, and the label (observable category, should an analyst look,
+ * and why). The label never reaches the model.
+ *
+ * @param profiles {@code get_vessel_profile} answers by MMSI
+ * @param tracks   {@code get_track} answers by MMSI
  */
 public record EvaluationCase(
         String caseId,
@@ -24,61 +26,42 @@ public record EvaluationCase(
         Category expectedCategory,
         boolean analystShouldLook,
         String labelReason,
+        Instant observedAt,
         DetectionCandidate candidate,
-        JsonNode vesselProfile,
-        JsonNode track,
+        JsonNode profiles,
+        JsonNode tracks,
         JsonNode coverage,
         JsonNode encounters
 ) {
 
-    public static final String DEFAULT_RESOURCE = "/eval/evaluation-cases.json";
-
-    public EvaluationCase {
-        Objects.requireNonNull(caseId, "caseId");
-        Objects.requireNonNull(source, "source");
-        Objects.requireNonNull(expectedCategory, "expectedCategory");
-        Objects.requireNonNull(labelReason, "labelReason");
-        Objects.requireNonNull(candidate, "candidate");
-    }
-
-    /** Loads the bundled labeled evaluation dataset (constructed + realistic Baltic cases). */
-    public static List<EvaluationCase> loadDefault() {
-        return loadResource(DEFAULT_RESOURCE);
-    }
-
-    public static List<EvaluationCase> loadResource(String resourcePath) {
-        try (InputStream in = EvaluationCase.class.getResourceAsStream(resourcePath)) {
-            if (in == null) {
-                throw new IllegalStateException("Evaluation dataset resource not found: " + resourcePath);
-            }
-            JsonNode root = JsonSerde.mapper().readTree(in);
-            JsonNode casesNode = root.path("cases");
-            if (!casesNode.isArray()) {
-                throw new IllegalStateException("Evaluation dataset must contain a 'cases' array");
-            }
-            List<EvaluationCase> list = new ArrayList<>();
-            for (JsonNode node : casesNode) {
-                list.add(fromJson(node));
-            }
-            return List.copyOf(list);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to read evaluation dataset " + resourcePath, e);
+    public static List<EvaluationCase> load(InputStream json) throws IOException {
+        List<EvaluationCase> cases = new ArrayList<>();
+        for (JsonNode node : JsonSerde.mapper().readTree(json).path("cases")) {
+            cases.add(fromJson(node));
         }
+        if (cases.isEmpty()) {
+            throw new IllegalArgumentException("The file has no evaluation cases");
+        }
+        return List.copyOf(cases);
     }
 
-    static EvaluationCase fromJson(JsonNode node) {
+    private static EvaluationCase fromJson(JsonNode node) {
+        DetectionCandidate candidate = DetectionCandidate.fromJson(node.path("candidate"));
+        for (JsonNode profile : node.path("profiles")) {
+            candidate = candidate.withProfile(profile);
+        }
         return new EvaluationCase(
                 node.path("caseId").asString(),
                 node.path("source").asString(),
                 node.path("promptInjection").asBoolean(false),
                 Category.valueOf(node.path("expectedCategory").asString()),
-                node.path("analystShouldLook").asBoolean(false),
+                node.path("analystShouldLook").asBoolean(),
                 node.path("labelReason").asString(),
-                DetectionCandidate.fromJson(node.path("candidate")),
-                node.path("vesselProfile"),
-                node.path("track"),
+                Instant.parse(node.path("observedAt").asString()),
+                candidate,
+                node.path("profiles"),
+                node.path("tracks"),
                 node.path("coverage"),
-                node.path("encounters")
-        );
+                node.path("encounters"));
     }
 }

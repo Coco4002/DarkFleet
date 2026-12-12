@@ -9,11 +9,11 @@ export interface StatBadge {
 export function headlineStats(stats: BriefStats | null | undefined): StatBadge[] {
   if (!stats) return [];
   const entries: [string, number | undefined][] = [
-    ['Fetched', stats.fetched],
     ['Investigated', stats.investigated],
+    ['Checked by rules', stats.baseline],
     ['Proposals', stats.proposals],
     ['Assessments', stats.assessments],
-    ['Overflow', stats.overflow],
+    ['Left for next run', stats.failed],
   ];
   return entries
     .filter(([, value]) => typeof value === 'number' && Number.isFinite(value))

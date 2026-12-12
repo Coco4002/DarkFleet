@@ -5,6 +5,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -63,6 +65,8 @@ public record InvestigationDecision(
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final int MAX_TITLE_LENGTH = 200;
     private static final int MAX_REASON_LENGTH = 2000;
+    /** Vessel Intelligence refuses longer rationales. */
+    private static final int MAX_RATIONALE_LENGTH = 4000;
 
     public InvestigationDecision {
         Objects.requireNonNull(outcome, "outcome");
@@ -70,7 +74,7 @@ public record InvestigationDecision(
         if (rationale == null || rationale.isBlank()) {
             throw new IllegalArgumentException("rationale is required");
         }
-        rationale = rationale.strip();
+        rationale = truncate(rationale.strip(), MAX_RATIONALE_LENGTH);
         if (confidence != null && (!Double.isFinite(confidence) || confidence < 0.0 || confidence > 1.0)) {
             throw new IllegalArgumentException("confidence must be between 0 and 1");
         }
@@ -98,7 +102,8 @@ public record InvestigationDecision(
             throw new IllegalArgumentException(
                     "RECORD_ASSESSMENT cannot use category " + category + "; propose a case or watchlist change instead");
         }
-        evidence = evidence == null ? Map.of() : Map.copyOf(evidence);
+        // not Map.copyOf: the model may send null values
+        evidence = evidence == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(evidence));
     }
 
     /** Parses the model's final text (plain JSON or inside a ```json fence) into a validated decision. */
@@ -130,20 +135,6 @@ public record InvestigationDecision(
         }
         return new InvestigationDecision(outcome, category, title, watchlistAction, watchlistReason,
                 rationale, confidence, evidence);
-    }
-
-    /** Fallback when the model fails or exhausts retries: records insufficient evidence without guessing. */
-    public static InvestigationDecision fallback(String reason) {
-        return new InvestigationDecision(
-                Outcome.RECORD_ASSESSMENT,
-                Category.INSUFFICIENT_EVIDENCE,
-                null,
-                null,
-                null,
-                reason,
-                null,
-                Map.of("fallback", true)
-        );
     }
 
     /** Extracts the outermost JSON object from plain text or a markdown code fence. */

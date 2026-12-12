@@ -82,12 +82,11 @@ export interface BriefHighlight {
 }
 
 export interface BriefStats {
-  fetched?: number;
   investigated?: number;
-  overflow?: number;
+  baseline?: number;
   proposals?: number;
   assessments?: number;
-  fallbacks?: number;
+  failed?: number;
   byType?: Record<string, number>;
   byOutcome?: Record<string, number>;
   byCategory?: Record<string, number>;

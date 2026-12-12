@@ -65,10 +65,6 @@ public class RunBudget {
         return totalToolCalls;
     }
 
-    public synchronized boolean hasRunToolBudgetRemaining() {
-        return totalToolCalls < maxToolCallsPerRun;
-    }
-
     /** Waits if necessary so consecutive Gemini calls are at least {@code minModelCallInterval} apart. */
     public synchronized void paceModelCall() {
         if (!minModelCallInterval.isZero() && lastModelCallAt != null) {

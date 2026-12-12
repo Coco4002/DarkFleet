@@ -36,11 +36,11 @@ class AgentPropertiesTest {
     @Test
     void rejectsMissingOrInvalidValues() {
         assertThrows(IllegalArgumentException.class, () -> new AgentProperties(
-                " ", "/mcp", "tok", Duration.ofSeconds(5), false, "0 0 6 * * *",
+                "${DARKFLEET_MCP_URL}", "/mcp", "tok", Duration.ofSeconds(5), false, "0 0 6 * * *",
                 Duration.ofHours(24), 30, 10, 6, 200, 1, Duration.ZERO, Duration.ZERO));
 
         assertThrows(IllegalArgumentException.class, () -> new AgentProperties(
-                "http://localhost:8090", "/mcp", "", Duration.ofSeconds(5), false, "0 0 6 * * *",
+                "http://localhost:8090", "/mcp", "${DARKFLEET_MCP_TOKEN}", Duration.ofSeconds(5), false, "0 0 6 * * *",
                 Duration.ofHours(24), 30, 10, 6, 200, 1, Duration.ZERO, Duration.ZERO));
 
         assertThrows(IllegalArgumentException.class, () -> new AgentProperties(

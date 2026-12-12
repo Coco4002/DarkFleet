@@ -4,6 +4,8 @@ import com.darkfleet.common.model.DetectionType;
 
 /**
  * Outcome of investigating one detection and recording its single MCP action.
+ *
+ * @param baseline true when the rules-only baseline decided, not the LLM
  */
 public record InvestigationResult(
         String detectionId,
@@ -16,6 +18,6 @@ public record InvestigationResult(
         Double confidence,
         String title,
         String rationale,
-        boolean fallback
+        boolean baseline
 ) {
 }

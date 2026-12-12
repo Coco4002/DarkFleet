@@ -27,14 +27,6 @@ public interface McpToolGateway {
 
     List<McpSchema.Tool> listTools();
 
-    boolean hasTool(String name);
-
-    /**
-     * True when the connected MCP server's {@code list_events} schema accepts the {@code unhandled}
-     * boolean parameter (added alongside the daily brief and evaluation endpoints).
-     */
-    boolean supportsUnhandledFilter();
-
     JsonNode callTool(String name, Map<String, Object> arguments);
 
     default List<McpSchema.Tool> readTools() {
@@ -54,10 +46,20 @@ public interface McpToolGateway {
         }
         args.put("page", page);
         args.put("size", size);
-        if (unhandled && supportsUnhandledFilter()) {
+        if (unhandled) {
             args.put("unhandled", true);
         }
         return callTool("list_events", args);
+    }
+
+    /** Reception and stopped vessels in the cell around a position and its neighbours, in the given hour. */
+    default JsonNode getCoverage(double latitude, double longitude, Instant hour) {
+        return callTool("get_coverage", Map.of(
+                "latitude", latitude, "longitude", longitude, "hour", hour.toString()));
+    }
+
+    default JsonNode getVesselProfile(String mmsi) {
+        return callTool("get_vessel_profile", Map.of("mmsi", mmsi));
     }
 
     default JsonNode proposeCase(String title, String mmsi, List<String> detectionIds, String rationale,

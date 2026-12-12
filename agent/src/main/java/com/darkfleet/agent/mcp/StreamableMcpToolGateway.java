@@ -43,7 +43,6 @@ public class StreamableMcpToolGateway implements McpToolGateway, AutoCloseable {
     private final Object lock = new Object();
     private McpSyncClient client;
     private List<McpSchema.Tool> cachedTools;
-    private boolean unhandledSupported;
 
     @Autowired
     public StreamableMcpToolGateway(AgentProperties properties) {
@@ -60,19 +59,6 @@ public class StreamableMcpToolGateway implements McpToolGateway, AutoCloseable {
         synchronized (lock) {
             ensureConnected();
             return cachedTools;
-        }
-    }
-
-    @Override
-    public boolean hasTool(String name) {
-        return listTools().stream().anyMatch(tool -> tool.name().equals(name));
-    }
-
-    @Override
-    public boolean supportsUnhandledFilter() {
-        synchronized (lock) {
-            ensureConnected();
-            return unhandledSupported;
         }
     }
 
@@ -118,9 +104,8 @@ public class StreamableMcpToolGateway implements McpToolGateway, AutoCloseable {
             List<McpSchema.Tool> tools = List.copyOf(created.listTools().tools());
             this.client = created;
             this.cachedTools = tools;
-            this.unhandledSupported = detectUnhandledSupport(tools);
-            log.info("Connected to MCP server at {}{} ({} tools, unhandledFilter={})",
-                    properties.mcpUrl(), properties.mcpEndpoint(), tools.size(), unhandledSupported);
+            log.info("Connected to MCP server at {}{} ({} tools)",
+                    properties.mcpUrl(), properties.mcpEndpoint(), tools.size());
             return tools;
         });
     }
@@ -161,18 +146,6 @@ public class StreamableMcpToolGateway implements McpToolGateway, AutoCloseable {
         throw lastFailure;
     }
 
-    private static boolean detectUnhandledSupport(List<McpSchema.Tool> tools) {
-        return tools.stream()
-                .filter(t -> "list_events".equals(t.name()))
-                .findFirst()
-                .map(McpSchema.Tool::inputSchema)
-                .map(schema -> {
-                    Object props = schema == null ? null : schema.get("properties");
-                    return props instanceof Map<?, ?> map && map.containsKey("unhandled");
-                })
-                .orElse(false);
-    }
-
     private static String extractText(CallToolResult result) {
         if (result == null || result.content() == null || result.content().isEmpty()) {
             return "";
@@ -209,7 +182,6 @@ public class StreamableMcpToolGateway implements McpToolGateway, AutoCloseable {
         McpSyncClient existing = this.client;
         this.client = null;
         this.cachedTools = null;
-        this.unhandledSupported = false;
         if (existing != null) {
             try {
                 existing.closeGracefully();

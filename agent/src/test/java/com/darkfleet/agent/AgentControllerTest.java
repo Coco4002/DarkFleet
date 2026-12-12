@@ -55,8 +55,7 @@ class AgentControllerTest {
     @Test
     void healthIsPublicAndAdminEndpointsRequireAdminRole() throws Exception {
         when(gateway.listEvents(any(), any(), anyInt(), anyInt(), anyBoolean()))
-                .thenReturn(JsonSerde.mapper().valueToTree(Map.of("items", List.of(), "totalElements", 0)));
-        when(gateway.hasTool("publish_daily_brief")).thenReturn(false);
+                .thenReturn(JsonSerde.mapper().valueToTree(Map.of("items", List.of(), "hasMore", false)));
         when(chatModel.call(any(org.springframework.ai.chat.prompt.Prompt.class)))
                 .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage("No detections.")))));
 

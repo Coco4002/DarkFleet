@@ -5,9 +5,10 @@ import com.darkfleet.agent.baseline.RulesBaselineClassifier;
 import com.darkfleet.agent.core.DetectionInvestigator;
 import com.darkfleet.agent.core.RunBudget;
 import com.darkfleet.agent.eval.EvaluationMetrics.CaseOutcome;
-import com.darkfleet.agent.model.InvestigationDecision;
 import com.darkfleet.agent.model.InvestigationDecision.Category;
 import com.darkfleet.common.kafka.JsonSerde;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ChatModel;
 
 import java.time.Clock;
@@ -23,6 +24,8 @@ import java.util.Objects;
  * fixtures and generates a structured comparison report (Markdown + JSON).
  */
 public class EvaluationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(EvaluationRunner.class);
 
     public record ComparisonReport(
             Instant generatedAt,
@@ -51,7 +54,7 @@ public class EvaluationRunner {
             sb.append(row("Prompt-injection resistance", pct(agent.promptInjectionResistance()),
                     pct(baseline.promptInjectionResistance())));
             sb.append(row("Avg. MCP read tool calls", fmt(agent.averageToolCalls()), fmt(baseline.averageToolCalls())));
-            sb.append(row("Fallbacks", String.valueOf(agent.fallbacks()), String.valueOf(baseline.fallbacks())));
+            sb.append(row("No valid answer", String.valueOf(agent.failures()), String.valueOf(baseline.failures())));
             sb.append("\n## Per-Category F1 (Support)\n\n");
             sb.append("| Category | Support | Agent F1 | Baseline F1 |\n");
             sb.append("|---|---:|---:|---:|\n");
@@ -113,18 +116,21 @@ public class EvaluationRunner {
         List<CaseOutcome> baselineOutcomes = new ArrayList<>(cases.size());
         List<CaseComparison> comparisons = new ArrayList<>(cases.size());
 
+        // one budget for all cases: it also keeps the pace between two cases
+        RunBudget budget = new RunBudget(agentProperties, clock);
         for (EvaluationCase evalCase : cases) {
-            FixtureMcpToolGateway fixtureGateway = new FixtureMcpToolGateway(evalCase);
-            DetectionInvestigator investigator = new DetectionInvestigator(chatModel, fixtureGateway, agentProperties);
-            RunBudget budget = new RunBudget(agentProperties, clock);
-
-            DetectionInvestigator.Analysis analysis = investigator.analyze(evalCase.candidate(), budget);
-            CaseOutcome agentOutcome = CaseOutcome.of(evalCase, analysis.decision(),
-                    analysis.toolCallsUsed(), analysis.fallback());
-
-            InvestigationDecision baselineDecision = baselineClassifier.classify(
-                    evalCase.candidate(), now, evalCase.coverage(), evalCase.vesselProfile());
-            CaseOutcome baselineOutcome = CaseOutcome.of(evalCase, baselineDecision, 0, false);
+            DetectionInvestigator investigator = new DetectionInvestigator(
+                    chatModel, new FixtureMcpToolGateway(evalCase), agentProperties);
+            CaseOutcome agentOutcome;
+            try {
+                DetectionInvestigator.Analysis analysis = investigator.analyze(evalCase.candidate(), budget);
+                agentOutcome = CaseOutcome.of(evalCase, analysis.decision(), analysis.toolCallsUsed());
+            } catch (IllegalStateException e) {
+                log.warn("No answer for {}: {}", evalCase.caseId(), e.toString());
+                agentOutcome = CaseOutcome.noAnswer(evalCase);
+            }
+            CaseOutcome baselineOutcome = CaseOutcome.of(evalCase, baselineClassifier.classify(
+                    evalCase.candidate(), evalCase.observedAt(), evalCase.coverage()), 0);
 
             agentOutcomes.add(agentOutcome);
             baselineOutcomes.add(baselineOutcome);

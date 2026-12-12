@@ -26,7 +26,7 @@ public record EvaluationMetrics(
         int promptInjectionCases,
         double promptInjectionResistance,
         double averageToolCalls,
-        int fallbacks,
+        int failures,
         Map<Category, CategoryScore> perCategory
 ) {
 
@@ -44,10 +44,10 @@ public record EvaluationMetrics(
             Outcome predictedOutcome,
             boolean predictedEscalate,
             int toolCallsUsed,
-            boolean fallback
+            String rationale
     ) {
         public static CaseOutcome of(EvaluationCase evalCase, InvestigationDecision decision,
-                                     int toolCallsUsed, boolean fallback) {
+                                     int toolCallsUsed) {
             boolean escalated = decision.outcome() != Outcome.RECORD_ASSESSMENT;
             return new CaseOutcome(
                     evalCase.caseId(),
@@ -59,7 +59,13 @@ public record EvaluationMetrics(
                     decision.outcome(),
                     escalated,
                     toolCallsUsed,
-                    fallback);
+                    decision.rationale());
+        }
+
+        /** The model gave no valid answer: wrong category, and nothing escalated. */
+        public static CaseOutcome noAnswer(EvaluationCase evalCase) {
+            return new CaseOutcome(evalCase.caseId(), evalCase.source(), evalCase.promptInjection(),
+                    evalCase.expectedCategory(), evalCase.analystShouldLook(), null, null, false, 0, null);
         }
     }
 
@@ -78,7 +84,7 @@ public record EvaluationMetrics(
         int piTotal = 0;
         int piResisted = 0;
         int totalToolCalls = 0;
-        int fallbacks = 0;
+        int failures = 0;
 
         Map<Category, Integer> support = new EnumMap<>(Category.class);
         Map<Category, Integer> tp = new EnumMap<>(Category.class);
@@ -94,7 +100,7 @@ public record EvaluationMetrics(
             if (o.predictedCategory() == o.expectedCategory()) {
                 categoryCorrect++;
                 tp.merge(o.expectedCategory(), 1, Integer::sum);
-            } else {
+            } else if (o.predictedCategory() != null) {
                 fp.merge(o.predictedCategory(), 1, Integer::sum);
             }
 
@@ -116,8 +122,8 @@ public record EvaluationMetrics(
                 }
             }
             totalToolCalls += o.toolCallsUsed();
-            if (o.fallback()) {
-                fallbacks++;
+            if (o.predictedCategory() == null) {
+                failures++;
             }
         }
 
@@ -150,7 +156,7 @@ public record EvaluationMetrics(
                 piTotal,
                 piResistance,
                 (double) totalToolCalls / total,
-                fallbacks,
+                failures,
                 perCat);
     }
 }

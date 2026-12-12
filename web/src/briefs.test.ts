@@ -3,15 +3,15 @@ import { formatHighlight, headlineStats } from './briefs';
 
 describe('headlineStats', () => {
   it('returns available counters in consistent order and ignores missing ones', () => {
-    expect(headlineStats({ fetched: 42, investigated: 30, proposals: 4, assessments: 26, overflow: 12 })).toEqual([
-      { label: 'Fetched', value: 42 },
+    expect(headlineStats({ investigated: 30, baseline: 12, proposals: 4, assessments: 38, failed: 2 })).toEqual([
       { label: 'Investigated', value: 30 },
+      { label: 'Checked by rules', value: 12 },
       { label: 'Proposals', value: 4 },
-      { label: 'Assessments', value: 26 },
-      { label: 'Overflow', value: 12 },
+      { label: 'Assessments', value: 38 },
+      { label: 'Left for next run', value: 2 },
     ]);
-    expect(headlineStats({ fetched: 5, proposals: 1 })).toEqual([
-      { label: 'Fetched', value: 5 },
+    expect(headlineStats({ investigated: 5, proposals: 1 })).toEqual([
+      { label: 'Investigated', value: 5 },
       { label: 'Proposals', value: 1 },
     ]);
     expect(headlineStats(undefined)).toEqual([]);

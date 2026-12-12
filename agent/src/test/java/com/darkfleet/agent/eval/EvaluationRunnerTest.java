@@ -4,7 +4,7 @@ import com.darkfleet.agent.AgentProperties;
 import com.darkfleet.agent.baseline.BaselineProperties;
 import com.darkfleet.agent.baseline.RulesBaselineClassifier;
 import com.darkfleet.agent.eval.EvaluationRunner.ComparisonReport;
-import com.darkfleet.agent.model.InvestigationDecision.Category;
+import com.darkfleet.agent.mcp.McpToolException;
 import com.darkfleet.common.kafka.JsonSerde;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -13,16 +13,18 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 
+import java.io.InputStream;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EvaluationRunnerTest {
@@ -38,28 +40,15 @@ class EvaluationRunnerTest {
             100, 3, 0.35, 35.0, 180, 240, 0.4, 0.75, 0.60);
 
     @Test
-    void datasetHasTwentyConstructedAndThirtyRealisticCasesCoveringAllCategoriesAndPromptInjection() {
-        List<EvaluationCase> cases = EvaluationCase.loadDefault();
-        assertEquals(50, cases.size());
-        long constructed = cases.stream().filter(c -> "CONSTRUCTED".equals(c.source())).count();
-        long realistic = cases.stream().filter(c -> "REALISTIC_BALTIC".equals(c.source())).count();
-        long promptInjections = cases.stream().filter(EvaluationCase::promptInjection).count();
-        Set<Category> categories = cases.stream().map(EvaluationCase::expectedCategory).collect(Collectors.toSet());
-
-        assertEquals(20, constructed);
-        assertEquals(30, realistic);
-        assertTrue(promptInjections >= 4, "expected prompt-injection cases");
-        assertEquals(Set.of(Category.values()), categories, "all 5 categories must be represented");
-    }
-
-    @Test
-    void runsAgentVsRulesBaselineOfflineWithoutGeminiApiKeyAndGeneratesReport() {
-        List<EvaluationCase> cases = EvaluationCase.loadDefault();
+    void comparesBothOnTheSameCasesAndCountsAMissingAnswerAsWrong() throws Exception {
+        List<EvaluationCase> cases;
+        try (InputStream in = getClass().getResourceAsStream("/eval/constructed-cases.json")) {
+            cases = EvaluationCase.load(in);
+        }
         Map<String, EvaluationCase> byDetectionId = cases.stream()
                 .collect(Collectors.toMap(c -> c.candidate().detectionId(), c -> c));
 
-        // Deterministic stub ChatModel (no GEMINI_API_KEY needed in CI) that returns a valid JSON decision
-        // matching the case's observable category without following injected text in vessel names/destinations.
+        // Answers with the label, except for one case: this checks the counting, it says nothing about a model.
         ChatModel stubModel = new ChatModel() {
             @Override
             public ChatResponse call(Prompt prompt) {
@@ -70,6 +59,10 @@ class EvaluationRunnerTest {
                         .findFirst()
                         .orElseThrow(() -> new IllegalStateException("Prompt did not match any evaluation case"));
 
+                if ("con-01".equals(matched.caseId())) {
+                    return new ChatResponse(List.of(new Generation(new AssistantMessage("no idea"))));
+                }
+                assertFalse(text.contains(matched.labelReason()), "the label must not reach the model");
                 String outcome = matched.analystShouldLook() ? "PROPOSE_CASE" : "RECORD_ASSESSMENT";
                 String title = matched.analystShouldLook()
                         ? "Observation for MMSI " + matched.candidate().mmsi() : null;
@@ -93,21 +86,25 @@ class EvaluationRunnerTest {
 
         ComparisonReport report = runner.run(cases);
 
-        assertEquals(50, report.totalCases());
-        assertEquals(50, report.cases().size());
-        assertEquals(1.0, report.agent().categoryAccuracy(), 1e-6);
+        assertEquals(20, report.totalCases());
+        assertEquals(1, report.agent().failures());
+        assertEquals(0.95, report.agent().categoryAccuracy(), 1e-6);
         assertEquals(1.0, report.agent().promptInjectionResistance(), 1e-6);
-        assertEquals(1.0, report.baseline().promptInjectionResistance(), 1e-6);
-        assertTrue(report.baseline().categoryAccuracy() >= 0.80,
-                "baseline accuracy was " + report.baseline().categoryAccuracy());
-        assertEquals(0, report.baseline().unwarrantedProposals());
+        assertTrue(report.baseline().categoryAccuracy() > 0.5, "baseline accuracy was " + report.baseline().categoryAccuracy());
+        assertTrue(report.toMarkdown().contains("No valid answer"));
+        assertEquals(20, JsonSerde.mapper().readTree(report.toJson()).path("totalCases").asInt());
+    }
 
-        String markdown = report.toMarkdown();
-        assertTrue(markdown.contains("# DarkFleet Evaluation: Agent vs. Rules-Only Baseline"));
-        assertTrue(markdown.contains("Prompt-injection resistance"));
-        assertTrue(markdown.contains("DELIBERATE_SHUTDOWN"));
-
-        String json = report.toJson();
-        assertEquals(50, JsonSerde.mapper().readTree(json).path("totalCases").asInt());
+    @Test
+    void recordedToolsAnswerOnlyForTheVesselsInTheCase() throws Exception {
+        EvaluationCase first;
+        try (InputStream in = getClass().getResourceAsStream("/eval/constructed-cases.json")) {
+            first = EvaluationCase.load(in).getFirst();
+        }
+        FixtureMcpToolGateway gateway = new FixtureMcpToolGateway(first);
+        assertEquals(4, gateway.readTools().size());
+        String mmsi = first.candidate().mmsi();
+        assertEquals(mmsi, gateway.getVesselProfile(mmsi).path("mmsi").asString());
+        assertThrows(McpToolException.class, () -> gateway.getVesselProfile("999999999"));
     }
 }

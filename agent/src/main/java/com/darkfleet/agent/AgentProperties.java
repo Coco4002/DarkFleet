@@ -2,6 +2,7 @@ package com.darkfleet.agent;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.net.URI;
 import java.time.Duration;
 import java.util.Objects;
 
@@ -15,7 +16,8 @@ import java.util.Objects;
  * @param mcpTimeout               request timeout for each MCP call
  * @param scheduleEnabled          true to run the daily investigation on {@link #dailyCron}
  * @param dailyCron                UTC cron expression for the daily run (normally {@code 0 0 6 * * *})
- * @param lookback                 how far back each run fetches unhandled detections (normally 24 h)
+ * @param lookback                 how far back each run fetches unhandled detections; longer than a day, because a detection
+ *                                 appears an hour or more after it started, and failed ones are tried again
  * @param dailyBudget              maximum detections investigated by the LLM per run (rest go to the baseline)
  * @param maxPages                 maximum pages of {@code list_events} read per run
  * @param maxToolCallsPerDetection maximum MCP read tool calls allowed while investigating one detection
@@ -43,7 +45,7 @@ public record AgentProperties(
 ) {
 
     public AgentProperties {
-        requireText(mcpUrl, "darkfleet.agent.mcp-url (DARKFLEET_MCP_URL)");
+        requireHttpUrl(mcpUrl, "darkfleet.agent.mcp-url (DARKFLEET_MCP_URL)");
         requireText(mcpEndpoint, "darkfleet.agent.mcp-endpoint");
         requireText(mcpToken, "darkfleet.agent.mcp-token (DARKFLEET_MCP_TOKEN)");
         requirePositive(mcpTimeout, "darkfleet.agent.mcp-timeout");
@@ -61,8 +63,17 @@ public record AgentProperties(
     }
 
     private static void requireText(String value, String name) {
-        if (value == null || value.isBlank()) {
+        // an unset ${VARIABLE} arrives as that literal text
+        if (value == null || value.isBlank() || value.startsWith("${")) {
             throw new IllegalArgumentException(name + " is required");
+        }
+    }
+
+    private static void requireHttpUrl(String value, String name) {
+        requireText(value, name);
+        URI url = URI.create(value);
+        if (url.getHost() == null || !("http".equals(url.getScheme()) || "https".equals(url.getScheme()))) {
+            throw new IllegalArgumentException(name + " must be an http(s) address such as http://mcp-server:8090");
         }
     }
 

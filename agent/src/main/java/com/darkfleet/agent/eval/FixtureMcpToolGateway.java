@@ -1,32 +1,32 @@
 package com.darkfleet.agent.eval;
 
+import com.darkfleet.agent.mcp.McpToolException;
 import com.darkfleet.agent.mcp.McpToolGateway;
 import com.darkfleet.common.kafka.JsonSerde;
 import io.modelcontextprotocol.spec.McpSchema;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /**
- * Read-only in-memory {@link McpToolGateway} backed by one {@link EvaluationCase}'s fixture payloads.
- * Used by {@link EvaluationRunner} so {@code DetectionInvestigator.analyze(...)} runs offline with the
- * exact same MCP read tools it uses in production, without ever touching Vessel Intelligence.
+ * Answers the read tools from one recorded {@link EvaluationCase}, so an evaluation never touches
+ * Vessel Intelligence. Names, descriptions and arguments are the MCP server's own (read-tools.json is
+ * its {@code tools/list} answer), and a vessel that wasn't recorded is an error, as on the server.
  */
 public final class FixtureMcpToolGateway implements McpToolGateway {
 
-    private static final List<McpSchema.Tool> TOOLS = List.of(
-            readTool("get_vessel_profile", "Returns vessel identity, sanctions listings, watchlist, and recent detections"),
-            readTool("get_track", "Returns thinned track points and silences > 30 min"),
-            readTool("get_coverage", "Returns H3 cell reception counts and stopped vessels around a position"),
-            readTool("search_encounters", "Returns potential encounters for a vessel")
-    );
+    private static final List<McpSchema.Tool> TOOLS = loadTools();
 
     private final EvaluationCase evalCase;
 
     public FixtureMcpToolGateway(EvaluationCase evalCase) {
-        this.evalCase = Objects.requireNonNull(evalCase, "evalCase");
+        this.evalCase = evalCase;
     }
 
     @Override
@@ -35,37 +35,38 @@ public final class FixtureMcpToolGateway implements McpToolGateway {
     }
 
     @Override
-    public boolean hasTool(String name) {
-        return TOOLS.stream().anyMatch(t -> t.name().equals(name));
-    }
-
-    @Override
-    public boolean supportsUnhandledFilter() {
-        return true;
-    }
-
-    @Override
     public JsonNode callTool(String name, Map<String, Object> arguments) {
         return switch (name) {
-            case "get_vessel_profile" -> nonMissing(evalCase.vesselProfile());
-            case "get_track" -> nonMissing(evalCase.track());
-            case "get_coverage" -> nonMissing(evalCase.coverage());
-            case "search_encounters" -> nonMissing(evalCase.encounters());
-            default -> JsonSerde.mapper().createObjectNode();
+            case "get_vessel_profile" -> recorded(name, evalCase.profiles(), arguments);
+            case "get_track" -> recorded(name, evalCase.tracks(), arguments);
+            case "get_coverage" -> evalCase.coverage();
+            case "search_encounters" -> evalCase.encounters();
+            default -> throw McpToolException.toolError(name, "not available in an evaluation");
         };
     }
 
-    private static JsonNode nonMissing(JsonNode node) {
-        return node == null || node.isMissingNode() || node.isNull()
-                ? JsonSerde.mapper().createObjectNode() : node;
+    private static JsonNode recorded(String tool, JsonNode byMmsi, Map<String, Object> arguments) {
+        JsonNode answer = byMmsi.path(String.valueOf(arguments.get("mmsi")));
+        if (answer.isMissingNode()) {
+            throw McpToolException.toolError(tool, "No vessel " + arguments.get("mmsi"));
+        }
+        return answer;
     }
 
-    private static McpSchema.Tool readTool(String name, String description) {
-        return McpSchema.Tool.builder()
-                .name(name)
-                .description(description)
-                .inputSchema(new McpSchema.JsonSchema("object", Map.of(), List.of(), null, null, null))
-                .annotations(new McpSchema.ToolAnnotations(null, true, false, true, false, null))
-                .build();
+    private static List<McpSchema.Tool> loadTools() {
+        try (InputStream in = FixtureMcpToolGateway.class.getResourceAsStream("/eval/read-tools.json")) {
+            List<McpSchema.Tool> tools = new ArrayList<>();
+            for (JsonNode tool : JsonSerde.mapper().readTree(in)) {
+                tools.add(McpSchema.Tool.builder()
+                        .name(tool.path("name").asString())
+                        .description(tool.path("description").asString())
+                        .inputSchema(JsonSerde.mapper().convertValue(tool.path("inputSchema"),
+                                new TypeReference<Map<String, Object>>() { }))
+                        .build());
+            }
+            return List.copyOf(tools);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }

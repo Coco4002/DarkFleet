@@ -11,8 +11,8 @@ import java.util.Objects;
 
 /**
  * One candidate detection returned by the MCP server's {@code list_events} tool.
- * Risk flags ({@code sanctioned}, {@code listed}, {@code watchlisted}) are populated when the server
- * provides them and default to {@code false} otherwise.
+ * {@code list_events} carries no risk flags ({@code sanctioned}, {@code listed}, {@code watchlisted});
+ * {@link #withProfile} adds them from the vessel's profile.
  */
 public record DetectionCandidate(
         String detectionId,
@@ -38,6 +38,30 @@ public record DetectionCandidate(
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(mmsi, "mmsi");
         Objects.requireNonNull(startedAt, "startedAt");
+    }
+
+    /**
+     * This candidate with the flags of one of its vessels added. {@code watchlisted} is about its own vessel
+     * ({@code mmsi}), the one a watchlist proposal would change; the other vessel's entry counts as {@code listed}.
+     */
+    public DetectionCandidate withProfile(JsonNode profile) {
+        boolean onSanctionList = sanctioned;
+        boolean onAnyList = listed;
+        boolean onWatchlist = watchlisted;
+        for (JsonNode listing : profile.path("listings")) {
+            onAnyList = true;
+            for (JsonNode topic : listing.path("topics")) {
+                onSanctionList |= "sanction".equals(topic.asString());
+            }
+        }
+        for (JsonNode entry : profile.path("watchlist")) {
+            if (entry.path("active").asBoolean()) {
+                onAnyList = true;
+                onWatchlist |= mmsi.equals(profile.path("mmsi").asString());
+            }
+        }
+        return new DetectionCandidate(detectionId, type, status, mmsi, otherMmsi, startedAt, endedAt, latitude,
+                longitude, h3Cell, rulesVersion, evidence, onSanctionList, onAnyList, onWatchlist);
     }
 
     /** Encounters and identity conflicts are always investigated ahead of gaps and loitering. */
@@ -86,12 +110,6 @@ public record DetectionCandidate(
         if (end != null && end.isAfter(startedAt)) {
             return Duration.between(startedAt, end).toMinutes();
         }
-        if (evidence != null && evidence.isObject()) {
-            JsonNode gap = evidence.path("gapMinutes");
-            if (gap.isNumber()) {
-                return Math.max(0L, gap.asLong());
-            }
-        }
         return 0L;
     }
 
@@ -110,9 +128,7 @@ public record DetectionCandidate(
                 nullableString(node.path("h3Cell")),
                 node.path("rulesVersion").asInt(0),
                 node.path("evidence"),
-                node.path("sanctioned").asBoolean(false),
-                node.path("listed").asBoolean(false),
-                node.path("watchlisted").asBoolean(false)
+                false, false, false
         );
     }
 
